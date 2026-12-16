@@ -1,15 +1,15 @@
 # Verification / 验证：dotrack-platform
 
-最后修改时间: 2026-12-16 14:00:00
+最后修改时间: 2026-12-16 16:04:00
 
 ## Review status / 审查状态
 
-Accepted（M1–M4 全量验收通过）
+Accepted（M1–M4 全量验收及三端实机 CI 验证全部通过）
 
 ## Scope and integration / 范围与集成
 
-- **当前验证阶段**：**里程碑 M1–M4 全量整体验收**（完整覆盖意图 `docs/intent/20261216-dotrack-platform.md` 全部验收编号 `A01`–`A13` 与全部 12 项子任务 `T01`–`T12`）。
-- **基线与变更范围**：代码工作区 `<workspace>/dotrack`（分支 `develop`；M1 已提交至 `cf70d63`、`d73e0d5`，M2 已提交至 `e1408bb`、`17ff67a`，M3 已提交至 `376e347`、`4217080`，M4 全部改动暂保留在工作区待用户授权后提交）。
+- **当前验证阶段**：**里程碑 M1–M4 全量整体验收 + 三端（Linux/macOS/Windows）实机 GitHub Actions CI 验证**（完整覆盖意图 `docs/intent/20261216-dotrack-platform.md` 全部验收编号 `A01`–`A13` 与全部 12 项子任务 `T01`–`T12`）。
+- **基线与变更范围**：代码工作区 `<workspace>/dotrack`（仓库 `https://github.com/leoninew/dotrack`；M1 已提交至 `cf70d63`、`d73e0d5`，M2 已提交至 `e1408bb`、`17ff67a`，M3 已提交至 `376e347`、`4217080`，M4 已提交至 `b996b1a`、`3231d13`；跨 OS 实机 CI 验证与脚本/测试夹具加固提交于 `ci/cross-os-verify`：`d5fd87e`、`b1d746a`、`d15364a`）。
 - **子任务交付与集成核对（M1）**：
   - `T01`（频道 `#3`，分配 `A01-01`，执行者 `开发`）：修正 `global.json`（`10.0.0` → `10.0.100`），建立双目标 5 核心项目 + 4 测试项目骨架并纳入 `DotRack.sln`，完成 `DotRack.Abstractions` 18 份纯契约与 57 项双目标契约纯度测试 → **已审查 diff 并独立复测接受（`done`）**。
   - `T02`（频道 `#5`，分配 `A02-01`，执行者 `开发`）：完成 `DotRack.Core` 命令引擎与 `System.CommandLine` `2.0.16` 内部封装；主责审查后顺手修平 2 处边界（`Stage0ArgumentParser` 缺值不吞后续已知宿主开关 `--no-plugin`/`--help`、`--version --help` 优先帮助并补回归用例） → **已审查 diff 并独立复测接受（`done`）**。
@@ -60,14 +60,21 @@ Accepted（M1–M4 全量验收通过）
 | `git diff --check` | 退出码 `0`；无空白字符错误；`samples/` 与 `tests/TestPlugins/` 零 `bin`/`obj` 残留，仓库根无 `artifacts/` |
 | `src/**/*.cs` 静态检索 `GetEntryAssembly`/`Process.Start` | 0 处代码违例；`DotRack.Abstractions` 零解析库/NuGet 引用；`DotRack.Core` 公开 API 零 `System.CommandLine` 泄露；`DotRack.Plugins` 零反向依赖 `Core`/`Host`/`Sdk`/`System.CommandLine` |
 
+### 跨 OS 实机 GitHub Actions CI 结果（Run `#49747571127`）
+
+- 触发分支与提交：`ci/cross-os-verify` @ `d15364a89b484eb86b72b85821a25b845c2900ed`
+- 运行链接：`https://github.com/leoninew/dotrack/actions/runs/49747571127`
+- 三端实机验证均未发现 `src/` 产品源码缺陷；前两轮暴露并已修复的 3 项跨 OS 边界全部属于 CI/脚本/测试夹具（`d5fd87e` LF 与脚本可执行位及 macOS `TMPDIR` 规范化、`b1d746a` Linux 大小写敏感 `NuGet.config` 与 macOS Bash 3.2 空数组展开、`d15364a` 并发 xUnit 零 ALC 隔离断言与假插件打包进程级缓存/限流）：
+
+| GitHub Actions Runner | 状态 | 总耗时 | 验证内容 |
+| --- | --- | --- | --- |
+| `macos-latest` | **通过** | 1m 38s | .NET 8/10 SDK → `dotnet build -c Release` (0W/0E) → `dotnet test` (430/430) → `scripts/pack-release.sh` (5 主包) → `scripts/verify-e2e.sh` (9s) |
+| `ubuntu-latest` | **通过** | 5m 19s | 同上 + `scripts/verify-e2e.sh` (17s) + 上传 `dotrack-nupkgs` 制品（4.79 MB，含 5 主包与 `SHA256SUMS.txt`） |
+| `windows-latest` | **通过** | 6m 10s | 同上 + `scripts/verify-e2e.sh` (22s) |
+
 ## Risks and conclusion / 风险与结论
 
-- **全项目验收结论**：里程碑 M1–M4（`T01`–`T12`）与意图验收标准 `A01`–`A13` **100% 全部通过**，DotRack CLI 平台底座达到首个对外可用与可发布基线。
+- **全项目验收结论**：里程碑 M1–M4（`T01`–`T12`）、意图验收标准 `A01`–`A13` 及 Linux / macOS / Windows 三端双 LTS 实机 GitHub Actions CI **100% 全部通过**，DotRack CLI 平台底座达到首个对外可用与可发布基线。
 - **已知环境边界与后续演进建议**：
-  - 本机验证环境为 Windows 11 (`win-x64`)；Linux/macOS XDG 路径、POSIX 信号与 `0600` 凭据权限分支均已通过可注入平台抽象单测覆盖，建议后续推送仓库后在 `.github/workflows/ci.yml` 的 `ubuntu-latest` / `macos-latest` runner 上完成首次跨 OS 实机 CI 验证。
   - macOS Keychain / Linux Secret Service 已预留 `ISystemKeyring` 扩展点（无头环境默认安全拒绝明文并引导 `env:`），后续如需原生桌面 Keyring 后端可直接注入实现类而不破坏既有契约。
-  - 当前 M4 工作区改动保留未提交供用户确认；建议分 2 个提交至本地 `develop`（不推送远端）：
-    - `feat(m4): add shell completion, plugin init scaffolding, sensitive config masking, and runnable samples`
-    - `docs(m4): add package READMEs, living guides, release/E2E scripts, CI workflow, and final verification`
-- **待用户决策**：
-  1. 是否授权将当前 M4 工作区改动分批提交至本地 `develop`（如需同步推送远端或打首个 tag 如 `v0.1.0`，请明确指示）。
+  - 当前 `ci/cross-os-verify` 已完成三端实机闭环，按用户授权合入主分支 `develop` 并推送远端；如需后续建立 `main` 分支、切首个发行标签 `v0.1.0` 或将仓库切换为公开，可按发布节奏单独推进。
