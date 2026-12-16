@@ -7,6 +7,7 @@ using DotRack.Plugins.Installation;
 using DotRack.Plugins.Loading;
 using DotRack.Plugins.NuGet;
 using DotRack.Plugins.Registry;
+using DotRack.Plugins.Scaffolding;
 using DotRack.Plugins.Sources;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -38,6 +39,7 @@ public static class DotRackApplication
         var repositoryFactory = new AuthenticatedSourceRepositoryFactory(credentialResolver);
         var nuGetPluginClient = new NuGetPluginClient(sourceStore, nuGetConfigReader, repositoryFactory);
         var remotePluginManager = new RemotePluginManager(localPluginManager, nuGetPluginClient);
+        var pluginScaffolder = new PluginScaffolder();
         var doctorChecks = DoctorRunner.CreateDefaultChecks(
             OsFilePermissionProvider.Instance,
             sourceStore,
@@ -68,6 +70,7 @@ public static class DotRackApplication
                 services.AddSingleton(repositoryFactory);
                 services.AddSingleton(nuGetPluginClient);
                 services.AddSingleton(remotePluginManager);
+                services.AddSingleton(pluginScaffolder);
                 services.AddSingleton(doctorRunner);
                 services.AddSingleton(sourceInputProvider);
             })
@@ -76,6 +79,7 @@ public static class DotRackApplication
                 commands
                     .AddCommand<DoctorCommand>()
                     .AddCommand<PluginCommand>()
+                    .AddCommand<PluginInitCommand>()
                     .AddCommand<PluginInstallCommand>()
                     .AddCommand<PluginUpgradeCommand>()
                     .AddCommand<PluginLinkCommand>()

@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Completions;
 using System.CommandLine.Help;
 using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
@@ -43,6 +44,7 @@ internal sealed class SystemCommandLineAdapter
                 Recursive = true,
                 AllowMultipleArgumentsPerToken = false,
             };
+            AddStaticCompletions(outputOption, ["text", "json"]);
 
             var outputFormatOption = new Option<string?>(GlobalOptionNames.OutputFormat)
             {
@@ -50,6 +52,7 @@ internal sealed class SystemCommandLineAdapter
                 Recursive = true,
                 AllowMultipleArgumentsPerToken = false,
             };
+            AddStaticCompletions(outputFormatOption, ["text", "json"]);
 
             var profileOption = new Option<string?>(GlobalOptionNames.Profile)
             {
@@ -211,6 +214,7 @@ internal sealed class SystemCommandLineAdapter
                 AllowMultipleArgumentsPerToken = false,
                 CustomParser = result => ParseCollectionValue(result, descriptor.ValueType),
             };
+            AddEnumCompletionsIfApplicable(collectionOption, descriptor.ValueType);
             return collectionOption;
         }
 
@@ -224,6 +228,7 @@ internal sealed class SystemCommandLineAdapter
             AllowMultipleArgumentsPerToken = false,
             CustomParser = result => ParseSingleValue(result, descriptor.ValueType),
         };
+        AddEnumCompletionsIfApplicable(singleOption, descriptor.ValueType);
 
         return singleOption;
     }
@@ -232,20 +237,80 @@ internal sealed class SystemCommandLineAdapter
     {
         if (descriptor.IsCollection)
         {
-            return new Argument<object?>(descriptor.Name)
+            var collectionArg = new Argument<object?>(descriptor.Name)
             {
                 Description = descriptor.Description,
                 Arity = descriptor.Required ? ArgumentArity.OneOrMore : ArgumentArity.ZeroOrMore,
                 CustomParser = result => ParseCollectionValue(result, descriptor.ValueType),
             };
+            AddEnumCompletionsIfApplicable(collectionArg, descriptor.ValueType);
+            return collectionArg;
         }
 
-        return new Argument<object?>(descriptor.Name)
+        var singleArg = new Argument<object?>(descriptor.Name)
         {
             Description = descriptor.Description,
             Arity = descriptor.Required ? ArgumentArity.ExactlyOne : ArgumentArity.ZeroOrOne,
             CustomParser = result => ParseSingleValue(result, descriptor.ValueType),
         };
+        AddEnumCompletionsIfApplicable(singleArg, descriptor.ValueType);
+        return singleArg;
+    }
+
+    private static void AddStaticCompletions(Option option, string[] values)
+    {
+        option.CompletionSources.Add(ctx => FilterCompletions(values, ctx.WordToComplete));
+    }
+
+    private static void AddEnumCompletionsIfApplicable(Option option, Type valueType)
+    {
+        var enumValues = GetEnumCompletionValues(valueType);
+        if (enumValues is not null)
+        {
+            option.CompletionSources.Add(ctx => FilterCompletions(enumValues, ctx.WordToComplete));
+        }
+    }
+
+    private static void AddEnumCompletionsIfApplicable(Argument argument, Type valueType)
+    {
+        var enumValues = GetEnumCompletionValues(valueType);
+        if (enumValues is not null)
+        {
+            argument.CompletionSources.Add(ctx => FilterCompletions(enumValues, ctx.WordToComplete));
+        }
+    }
+
+    private static string[]? GetEnumCompletionValues(Type valueType)
+    {
+        var target = Nullable.GetUnderlyingType(valueType) ?? valueType;
+        if (!target.IsEnum && valueType.IsGenericType)
+        {
+            var genericArgs = valueType.GetGenericArguments();
+            if (genericArgs.Length == 1)
+            {
+                target = Nullable.GetUnderlyingType(genericArgs[0]) ?? genericArgs[0];
+            }
+        }
+        else if (!target.IsEnum && valueType.IsArray && valueType.GetElementType() is { } elem)
+        {
+            target = Nullable.GetUnderlyingType(elem) ?? elem;
+        }
+
+        return target.IsEnum
+            ? Enum.GetNames(target).Select(static n => n.ToLowerInvariant()).ToArray()
+            : null;
+    }
+
+    private static IEnumerable<CompletionItem> FilterCompletions(string[] values, string? wordToComplete)
+    {
+        foreach (var value in values)
+        {
+            if (string.IsNullOrEmpty(wordToComplete) ||
+                value.StartsWith(wordToComplete, StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new CompletionItem(value);
+            }
+        }
     }
 
     private static bool? ParseNullableBoolSwitch(ArgumentResult result)

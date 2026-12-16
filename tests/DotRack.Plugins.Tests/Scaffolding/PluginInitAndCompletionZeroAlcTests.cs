@@ -1,0 +1,258 @@
+using System.Diagnostics;
+using System.Runtime.Loader;
+using System.Text;
+using System.Text.Json;
+using DotRack.Abstractions.Commands;
+using DotRack.Core.Hosting;
+using DotRack.Plugins.Commands;
+using DotRack.Plugins.Installation;
+using DotRack.Plugins.Loading;
+using DotRack.Plugins.Registry;
+using DotRack.Plugins.Scaffolding;
+using DotRack.Plugins.Tests.Sdk;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace DotRack.Plugins.Tests.Scaffolding;
+
+public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkFixture)
+    : IClassFixture<SdkLocalFeedFixture>, IDisposable
+{
+    private readonly string _tempRoot = Path.Combine(
+        Path.GetTempPath(),
+        $"dotrack-t11-scaffold-{Guid.NewGuid():N}");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_tempRoot))
+        {
+            try
+            {
+                Directory.Delete(_tempRoot, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort cleanup.
+            }
+        }
+    }
+
+    [Fact]
+    public async Task PluginInit_ScaffoldsBuildsPacksInstallsAndExecutesDualTargetPlugin()
+    {
+        var homeDir = Path.Combine(_tempRoot, "home");
+        var projectDir = Path.Combine(_tempRoot, "Acme.DemoPlugin");
+        var packOutDir = Path.Combine(_tempRoot, "packed");
+        Directory.CreateDirectory(homeDir);
+        Directory.CreateDirectory(packOutDir);
+
+        // Locate the local SDK feed + test SDK version created by SdkLocalFeedFixture
+        var basicPack = await sdkFixture.PackTestPluginAsync("BasicTestPlugin", "DotRack.TestPlugins.Basic.1.0.0.nupkg");
+        Assert.True(basicPack.ExitCode == 0, basicPack.CombinedOutput);
+        var sdkFixtureRoot = Path.GetFullPath(Path.Combine(basicPack.ProjectDirectory, "..", ".."));
+        var nugetConfigPath = Path.Combine(sdkFixtureRoot, "nuget.config");
+        var localFeedDir = Path.Combine(sdkFixtureRoot, "feed");
+        var sdkNupkg = Directory.GetFiles(localFeedDir, "DotRack.Sdk.*.nupkg").Single();
+        var sdkFileName = Path.GetFileNameWithoutExtension(sdkNupkg);
+        var sdkVersion = sdkFileName["DotRack.Sdk.".Length..];
+
+        // 1. Run `plugin init` via DotRackHostBuilder
+        var initRes = await RunHostAsync(
+            homeDir,
+            [
+                "plugin", "init", "Acme.DemoPlugin",
+                "--dir", projectDir,
+                "--command", "demo-greet",
+                "--sdk-version", sdkVersion,
+                "--output", "json",
+            ]);
+        Assert.Equal(ExitCodes.Success, initRes.ExitCode);
+        using (var doc = JsonDocument.Parse(initRes.Stdout))
+        {
+            Assert.Equal("Acme.DemoPlugin", doc.RootElement.GetProperty("projectName").GetString());
+            Assert.Equal("demo-greet", doc.RootElement.GetProperty("commandName").GetString());
+            Assert.Equal(4, doc.RootElement.GetProperty("files").GetArrayLength());
+        }
+
+        // Refuse overwrite without --force; allow with --force
+        var overwriteBlocked = await RunHostAsync(homeDir, ["plugin", "init", "Acme.DemoPlugin", "--dir", projectDir]);
+        Assert.Equal(ExitCodes.RuntimeError, overwriteBlocked.ExitCode);
+        Assert.Contains("--force", overwriteBlocked.Stderr, StringComparison.Ordinal);
+
+        var overwriteForced = await RunHostAsync(
+            homeDir,
+            ["plugin", "init", "Acme.DemoPlugin", "--dir", projectDir, "--command", "demo-greet", "--sdk-version", sdkVersion, "--force"]);
+        Assert.Equal(ExitCodes.Success, overwriteForced.ExitCode);
+
+        // Reject reserved command names (including newly reserved 'completion' and '__complete')
+        var reservedBlocked = await RunHostAsync(
+            homeDir,
+            ["plugin", "init", "Acme.BadPlugin", "--dir", Path.Combine(_tempRoot, "bad"), "--command", "completion"]);
+        Assert.Equal(ExitCodes.RuntimeError, reservedBlocked.ExitCode);
+        Assert.Contains("reserved", reservedBlocked.Stderr, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Run real `dotnet pack` on the scaffolded project against the local SDK feed
+        var csprojPath = Path.Combine(projectDir, "Acme.DemoPlugin.csproj");
+        var packRes = await RunDotnetAsync(
+            ["pack", csprojPath, "-c", "Release", "-o", packOutDir, "--configfile", nugetConfigPath, "-nr:false"],
+            projectDir);
+        Assert.True(packRes.ExitCode == 0, $"Scaffolded plugin pack failed:\n{packRes.CombinedOutput}");
+
+        var packedNupkg = Path.Combine(packOutDir, "Acme.DemoPlugin.0.1.0.nupkg");
+        Assert.True(File.Exists(packedNupkg), $"Expected '{packedNupkg}' to exist.");
+
+        // 3. Install & run the scaffolded plugin command through IsolatedPluginRuntime
+        var registryStore = new PluginRegistryStore();
+        var localManager = new LocalPluginManager(registryStore);
+        var host = new DotRack.Core.Hosting.HostMetadata
+        {
+            ApplicationName = "DotRack",
+            CommandName = "dotrack",
+            EnvironmentVariablePrefix = "DOTRACK_",
+            Version = "0.1.0",
+        };
+        var paths = DotRack.Core.Configuration.HostPathsResolver.Resolve(explicitHomeDirectory: homeDir);
+        localManager.InstallFromPackage(paths, host, packedNupkg);
+
+        var runtime = new IsolatedPluginRuntime(registryStore);
+        var execRes = await RunHostAsync(
+            homeDir,
+            ["demo-greet", "Scaffold", "--greeting", "Welcome", "--output", "json"],
+            runtime);
+        Assert.Equal(ExitCodes.Success, execRes.ExitCode);
+        using (var doc = JsonDocument.Parse(execRes.Stdout))
+        {
+            Assert.Equal("Welcome, Scaffold!", doc.RootElement.GetProperty("message").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Completion_SuggestsInstalledPluginCommandsAndAliases_WithZeroPluginAlcLoaded()
+    {
+        var pack = await sdkFixture.PackTestPluginAsync("BasicTestPlugin", "DotRack.TestPlugins.Basic.1.0.0.nupkg");
+        Assert.True(pack.ExitCode == 0, pack.CombinedOutput);
+
+        var homeDir = Path.Combine(_tempRoot, "completion-home");
+        Directory.CreateDirectory(homeDir);
+        var paths = DotRack.Core.Configuration.HostPathsResolver.Resolve(explicitHomeDirectory: homeDir);
+        var registryStore = new PluginRegistryStore();
+        var localManager = new LocalPluginManager(registryStore);
+        localManager.InstallFromPackage(paths, new DotRack.Core.Hosting.HostMetadata(), pack.NupkgPath);
+
+        var alcCountBefore = AssemblyLoadContext.All.OfType<PluginLoadContext>().Count();
+        var runtime = new IsolatedPluginRuntime(registryStore);
+
+        // 1. Dynamic completion via __complete suggests plugin command 'hello' with ZERO ALC loaded
+        var completeRes = await RunHostAsync(homeDir, ["__complete", "--line", "dotrack hel"], runtime);
+        Assert.Equal(ExitCodes.Success, completeRes.ExitCode);
+        Assert.Contains("hello", completeRes.Stdout, StringComparison.Ordinal);
+        Assert.Empty(runtime.LoadedPluginIds);
+        Assert.Equal(alcCountBefore, AssemblyLoadContext.All.OfType<PluginLoadContext>().Count());
+
+        // 2. completion suggest also suggests plugin alias 'hi' with ZERO ALC loaded
+        var suggestRes = await RunHostAsync(homeDir, ["completion", "suggest", "--line", "dotrack h"], runtime);
+        Assert.Equal(ExitCodes.Success, suggestRes.ExitCode);
+        Assert.Contains("hello", suggestRes.Stdout, StringComparison.Ordinal);
+        Assert.Contains("hi", suggestRes.Stdout, StringComparison.Ordinal);
+        Assert.Empty(runtime.LoadedPluginIds);
+        Assert.Equal(alcCountBefore, AssemblyLoadContext.All.OfType<PluginLoadContext>().Count());
+    }
+
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunHostAsync(
+        string homeDir,
+        string[] args,
+        IsolatedPluginRuntime? runtime = null)
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+
+        var registryStore = new PluginRegistryStore();
+        var scaffolder = new PluginScaffolder();
+
+        var builder = new DotRackHostBuilder()
+            .UseApplicationName("DotRack")
+            .UseCommandName("dotrack")
+            .UseEnvironmentVariablePrefix("DOTRACK_")
+            .UseVersion("0.1.0")
+            .UseHomeDirectory(homeDir)
+            .UseEnvironmentVariables(new Dictionary<string, string?>())
+            .UseStandardOutput(stdout)
+            .UseStandardError(stderr)
+            .ConfigureServices((services, _) =>
+            {
+                services.AddSingleton(registryStore);
+                services.AddSingleton(scaffolder);
+            })
+            .ConfigureCommands(commands =>
+            {
+                commands
+                    .AddCommand<PluginCommand>()
+                    .AddCommand<PluginInitCommand>();
+            });
+
+        if (runtime is not null)
+        {
+            builder.AddPluginBootstrapHook(ctx =>
+            {
+                var pluginBuilder = new CorePluginBuilder(
+                    ctx.Configuration,
+                    ctx.Services,
+                    ctx.Host,
+                    ctx.Paths,
+                    ctx.Commands,
+                    deferCommit: true);
+
+                runtime.Initialize(new PluginInitializationContext(
+                    ctx.Host,
+                    ctx.Paths,
+                    ctx.Configuration,
+                    ctx.Services,
+                    new PluginHostOptions(),
+                    ctx.StandardError,
+                    ctx.Stage0.FirstCommandToken,
+                    registerPlaceholderCommand: entry => ctx.Commands.AddPlaceholderCommand(
+                        entry.Name,
+                        entry.Description,
+                        entry.Aliases,
+                        entry.PluginId),
+                    pluginBuilder: pluginBuilder,
+                    removePlaceholderCommand: name => ctx.Commands.RemovePlaceholderCommand(name),
+                    commitPluginRegistration: pluginBuilder.Commit));
+            });
+        }
+
+        var exitCode = await builder.RunAsync(args).ConfigureAwait(false);
+        return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private static async Task<(int ExitCode, string CombinedOutput)> RunDotnetAsync(
+        IReadOnlyList<string> args,
+        string workingDirectory)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+
+        foreach (var arg in args)
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch dotnet.");
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        var stdout = await stdoutTask.ConfigureAwait(false);
+        var stderr = await stderrTask.ConfigureAwait(false);
+        return (process.ExitCode, string.IsNullOrEmpty(stderr) ? stdout : $"{stdout}\n{stderr}");
+    }
+}

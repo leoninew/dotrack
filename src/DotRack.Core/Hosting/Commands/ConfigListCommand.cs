@@ -18,6 +18,10 @@ public sealed class ConfigListCommand(IConfigManager configManager) : CommandBas
     [Option("--format", Description = "Text display format ('table' or 'env').")]
     public string? DisplayFormat { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether sensitive values are revealed in plaintext.</summary>
+    [Option("--reveal", Description = "Reveal plaintext values for sensitive configuration keys.")]
+    public bool Reveal { get; set; }
+
     /// <inheritdoc />
     public override Task<int> ExecuteAsync(ICommandContext context, CancellationToken cancellationToken = default)
     {
@@ -41,6 +45,11 @@ public sealed class ConfigListCommand(IConfigManager configManager) : CommandBas
         }
 
         var entries = configManager.Snapshot.GetOrderedEntries();
+        var displayEntries = entries.Select(e =>
+        {
+            var displayValue = SensitiveConfigMasker.MaskIfSensitive(e.Key, e.Value, Reveal, out var masked);
+            return new { e.Key, Value = displayValue, e.Source, Masked = masked };
+        }).ToArray();
 
         if (context.Format == OutputFormat.Json)
         {
@@ -48,14 +57,14 @@ public sealed class ConfigListCommand(IConfigManager configManager) : CommandBas
             {
                 ActiveProfile = configManager.Snapshot.ActiveProfile,
                 ActiveProfileSource = configManager.Snapshot.ActiveProfileSource,
-                Entries = entries,
+                Entries = displayEntries,
             });
             return Task.FromResult(ExitCodes.Success);
         }
 
         if (isEnvFormat)
         {
-            foreach (var entry in entries)
+            foreach (var entry in displayEntries)
             {
                 var envKey = ConfigKeyNormalizer.ToEnvironmentKey(entry.Key);
                 context.Output.WriteResultLine($"{envKey}={entry.Value}");
@@ -64,7 +73,7 @@ public sealed class ConfigListCommand(IConfigManager configManager) : CommandBas
             return Task.FromResult(ExitCodes.Success);
         }
 
-        foreach (var entry in entries)
+        foreach (var entry in displayEntries)
         {
             context.Output.WriteResultLine(
                 ShowSource

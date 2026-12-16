@@ -325,7 +325,7 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
             var sdkProj = Path.Combine(repoRoot, "src", "DotRack.Sdk", "DotRack.Sdk.csproj");
 
             var packAbs = await RunDotnetAsync(
-                ["pack", absProj, "-c", configuration, "-o", feedDir, $"-p:PackageVersion={_sdkVersion}", $"-p:Version={_sdkVersion}", "-nr:false"],
+                ["pack", absProj, "-c", configuration, "--no-restore", "-o", feedDir, $"-p:PackageVersion={_sdkVersion}", $"-p:Version={_sdkVersion}", "-nr:false"],
                 repoRoot).ConfigureAwait(false);
             if (packAbs.ExitCode != 0)
             {
@@ -333,7 +333,7 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
             }
 
             var packSdk = await RunDotnetAsync(
-                ["pack", sdkProj, "-c", configuration, "-o", feedDir, $"-p:PackageVersion={_sdkVersion}", $"-p:Version={_sdkVersion}", "-nr:false"],
+                ["pack", sdkProj, "-c", configuration, "--no-restore", "-o", feedDir, $"-p:PackageVersion={_sdkVersion}", $"-p:Version={_sdkVersion}", "-nr:false"],
                 repoRoot).ConfigureAwait(false);
             if (packSdk.ExitCode != 0)
             {

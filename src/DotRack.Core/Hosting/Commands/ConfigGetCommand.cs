@@ -18,6 +18,10 @@ public sealed class ConfigGetCommand(IConfigManager configManager) : CommandBase
     [Option("--show-source", Description = "Show the configuration layer that provided this value.")]
     public bool ShowSource { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether sensitive values are revealed in plaintext.</summary>
+    [Option("--reveal", Description = "Reveal plaintext value for sensitive configuration keys.")]
+    public bool Reveal { get; set; }
+
     /// <inheritdoc />
     public override Task<int> ExecuteAsync(ICommandContext context, CancellationToken cancellationToken = default)
     {
@@ -30,19 +34,22 @@ public sealed class ConfigGetCommand(IConfigManager configManager) : CommandBase
             return Task.FromResult(ExitCodes.RuntimeError);
         }
 
+        var displayValue = SensitiveConfigMasker.MaskIfSensitive(entry.Key, entry.Value, Reveal, out var masked);
+
         if (context.Format == OutputFormat.Json)
         {
             context.Output.WriteJson(new
             {
                 entry.Key,
-                entry.Value,
+                Value = displayValue,
                 entry.Source,
                 ActiveProfile = configManager.Snapshot.ActiveProfile,
+                Masked = masked,
             });
             return Task.FromResult(ExitCodes.Success);
         }
 
-        context.Output.WriteResultLine(ShowSource ? $"{entry.Value} ({entry.Source})" : entry.Value);
+        context.Output.WriteResultLine(ShowSource ? $"{displayValue} ({entry.Source})" : displayValue);
         return Task.FromResult(ExitCodes.Success);
     }
 }

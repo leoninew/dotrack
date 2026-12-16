@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <AssemblyName>acme</AssemblyName>
+    <RootNamespace>Acme.WhiteLabelHost</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>Sample white-label CLI host built on DotRack.Core and DotRack.Plugins.</Description>
+  </PropertyGroup>
+
+  <!-- Inside this repository, reference DotRack.Core and DotRack.Plugins directly. -->
+  <ItemGroup Condition="'$(DotRackPackageVersion)' == ''">
+    <ProjectReference Include="..\..\src\DotRack.Core\DotRack.Core.csproj" />
+    <ProjectReference Include="..\..\src\DotRack.Plugins\DotRack.Plugins.csproj" />
+  </ItemGroup>
+
+  <!-- In external repositories, consume published NuGet packages by setting DotRackPackageVersion (or replacing above): -->
+  <ItemGroup Condition="'$(DotRackPackageVersion)' != ''">
+    <PackageReference Include="DotRack.Core" Version="$(DotRackPackageVersion)" />
+    <PackageReference Include="DotRack.Plugins" Version="$(DotRackPackageVersion)" />
+  </ItemGroup>
+</Project>

@@ -3,6 +3,7 @@ using DotRack.Abstractions.Commands;
 using DotRack.Abstractions.Host;
 using DotRack.Abstractions.Output;
 using DotRack.Core.Commands;
+using DotRack.Core.Completion;
 using DotRack.Core.Configuration;
 using DotRack.Core.Execution;
 using DotRack.Core.Hosting.Commands;
@@ -296,6 +297,10 @@ public sealed class DotRackHostBuilder
         services.AddSingleton(configSnapshot.Configuration);
         services.AddSingleton(configSnapshot);
         services.AddSingleton<IConfigManager>(new ConfigManager(paths, configSnapshot));
+        services.AddSingleton(new CompletionEngine(
+            commands,
+            includeHostGlobalOptions: true,
+            enableRootVersionOption: _includeBuiltInCommands));
 
         // Route all ILogger output strictly to stderr so stdout remains clean for text|json results.
         var minLogLevel = effectiveVerbose ? LogLevel.Debug : LogLevel.Warning;
@@ -513,7 +518,10 @@ public sealed class DotRackHostBuilder
             .AddCommand<ConfigUnsetCommand>()
             .AddCommand<ConfigListCommand>()
             .AddCommand<ConfigResetCommand>()
-            .AddCommand<ConfigPathCommand>();
+            .AddCommand<ConfigPathCommand>()
+            .AddCommand<CompletionCommand>()
+            .AddCommand<CompletionSuggestCommand>()
+            .AddCommand<HiddenCompleteCommand>();
     }
 
     private Dictionary<string, string?> CaptureEnvironmentMap()

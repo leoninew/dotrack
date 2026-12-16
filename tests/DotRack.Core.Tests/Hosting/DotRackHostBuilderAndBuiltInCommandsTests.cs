@@ -97,8 +97,18 @@ public sealed class DotRackHostBuilderAndBuiltInCommandsTests : IDisposable
         Assert.Equal(ExitCodes.Success, getJsonCode);
         using (var getDoc = JsonDocument.Parse(getJsonOut))
         {
-            Assert.Equal("abc=def==", getDoc.RootElement.GetProperty("value").GetString());
+            Assert.Equal(SensitiveConfigMasker.MaskValue, getDoc.RootElement.GetProperty("value").GetString());
+            Assert.True(getDoc.RootElement.GetProperty("masked").GetBoolean());
             Assert.Equal("Profile:staging", getDoc.RootElement.GetProperty("source").GetString());
+        }
+
+        var (getRevealCode, getRevealOut, _) = await RunHostAsync(["config", "get", "auth__token", "--profile", "staging", "--reveal", "--output", "json"]);
+        Assert.Equal(ExitCodes.Success, getRevealCode);
+        using (var getRevealDoc = JsonDocument.Parse(getRevealOut))
+        {
+            Assert.Equal("abc=def==", getRevealDoc.RootElement.GetProperty("value").GetString());
+            Assert.False(getRevealDoc.RootElement.GetProperty("masked").GetBoolean());
+            Assert.Equal("Profile:staging", getRevealDoc.RootElement.GetProperty("source").GetString());
         }
 
         // 4. config get missing key -> exit code 1 with error on stderr
@@ -115,7 +125,11 @@ public sealed class DotRackHostBuilderAndBuiltInCommandsTests : IDisposable
         var (listEnvCode, listEnvOut, _) = await RunHostAsync(["config", "list", "--profile", "staging", "--format", "env"]);
         Assert.Equal(ExitCodes.Success, listEnvCode);
         Assert.Contains("API__URL=https://staging.local", listEnvOut, StringComparison.Ordinal);
-        Assert.Contains("AUTH__TOKEN=abc=def==", listEnvOut, StringComparison.Ordinal);
+        Assert.Contains($"AUTH__TOKEN={SensitiveConfigMasker.MaskValue}", listEnvOut, StringComparison.Ordinal);
+
+        var (listEnvRevealCode, listEnvRevealOut, _) = await RunHostAsync(["config", "list", "--profile", "staging", "--format", "env", "--reveal"]);
+        Assert.Equal(ExitCodes.Success, listEnvRevealCode);
+        Assert.Contains("AUTH__TOKEN=abc=def==", listEnvRevealOut, StringComparison.Ordinal);
 
         var (listJsonCode, listJsonOut, _) = await RunHostAsync(["config", "list", "--profile", "staging", "--output", "json"]);
         Assert.Equal(ExitCodes.Success, listJsonCode);

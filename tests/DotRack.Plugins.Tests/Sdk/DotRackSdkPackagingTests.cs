@@ -159,7 +159,16 @@ public sealed class DotRackSdkPackagingTests(SdkLocalFeedFixture fixture) : ICla
         Assert.Contains("DOTRACK004", dupCmdRes.CombinedOutput, StringComparison.Ordinal);
 
         // 4. Forbidden reference to DotRack.Core -> DOTRACK001
-        var coreProjectPath = Path.Combine(fixture.RepoRoot, "src", "DotRack.Core", "DotRack.Core.csproj");
+        // Reference the already-built net8.0 DotRack.Core.dll via HintPath (matching BuildInlinePluginAsync's net8.0 TFM)
+        // so the inline test build never mutates src/DotRack.Core/obj or src/DotRack.Abstractions/obj while other tests run in parallel.
+        var buildConfig =
+#if DEBUG
+            "Debug";
+#else
+            "Release";
+#endif
+        var coreAssemblyPath = Path.Combine(fixture.RepoRoot, "src", "DotRack.Core", "bin", buildConfig, "net8.0", "DotRack.Core.dll");
+        Assert.True(File.Exists(coreAssemblyPath), $"Expected '{coreAssemblyPath}' to exist.");
         var forbiddenRefRes = await fixture.BuildInlinePluginAsync(
             "ForbiddenRefPlugin",
             """
@@ -174,7 +183,7 @@ public sealed class DotRackSdkPackagingTests(SdkLocalFeedFixture fixture) : ICla
                 }
             }
             """,
-            extraProjectReference: coreProjectPath);
+            extraAssemblyReference: coreAssemblyPath);
         Assert.NotEqual(0, forbiddenRefRes.ExitCode);
         Assert.Contains("DOTRACK001", forbiddenRefRes.CombinedOutput, StringComparison.Ordinal);
     }
@@ -287,10 +296,14 @@ public sealed class DotRackSdkPackagingTests(SdkLocalFeedFixture fixture) : ICla
 public sealed class SdkLocalFeedFixture : IAsyncLifetime
 {
     private readonly string _workspaceRoot;
+    private static readonly SemaphoreSlim SharedFeedGate = new(1, 1);
+    private static string? s_sharedFeedDir;
+    private static string? s_sharedSdkVersion;
+
     private readonly string _feedDir;
     private readonly string _globalPackagesDir;
     private readonly string _nugetConfigPath;
-    private readonly string _sdkTestVersion;
+    private string _sdkTestVersion;
 
     public SdkLocalFeedFixture()
     {
@@ -334,52 +347,81 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
             """;
         await File.WriteAllTextAsync(_nugetConfigPath, nugetConfig, Encoding.UTF8).ConfigureAwait(false);
 
-        // Pack DotRack.Abstractions and DotRack.Sdk into the isolated local feed with a unique version.
-        // Serialize across net8.0/net10.0 parallel test host processes to avoid concurrent obj/ writes.
-        var abstractionsProj = Path.Combine(RepoRoot, "src", "DotRack.Abstractions", "DotRack.Abstractions.csproj");
-        var sdkProj = Path.Combine(RepoRoot, "src", "DotRack.Sdk", "DotRack.Sdk.csproj");
-        var configuration =
-#if DEBUG
-            "Debug";
-#else
-            "Release";
-#endif
-
-        await using (await AcquirePackLockAsync().ConfigureAwait(false))
+        // Pack DotRack.Abstractions and DotRack.Sdk ONCE per test process and reuse across all fixtures in this process.
+        await SharedFeedGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            var packAbs = await RunDotnetAsync(
-                [
-                    "pack",
-                    abstractionsProj,
-                    "-c", configuration,
-                    "-o", _feedDir,
-                    $"-p:PackageVersion={_sdkTestVersion}",
-                    $"-p:Version={_sdkTestVersion}",
-                    "-nr:false",
-                ],
-                RepoRoot).ConfigureAwait(false);
-
-            if (packAbs.ExitCode != 0)
+            if (s_sharedFeedDir is not null && s_sharedSdkVersion is not null && Directory.Exists(s_sharedFeedDir))
             {
-                throw new InvalidOperationException($"Failed to pack DotRack.Abstractions:\n{packAbs.CombinedOutput}");
+                _sdkTestVersion = s_sharedSdkVersion;
+                foreach (var nupkg in Directory.EnumerateFiles(s_sharedFeedDir, "*.nupkg"))
+                {
+                    File.Copy(nupkg, Path.Combine(_feedDir, Path.GetFileName(nupkg)), overwrite: true);
+                }
             }
-
-            var packSdk = await RunDotnetAsync(
-                [
-                    "pack",
-                    sdkProj,
-                    "-c", configuration,
-                    "-o", _feedDir,
-                    $"-p:PackageVersion={_sdkTestVersion}",
-                    $"-p:Version={_sdkTestVersion}",
-                    "-nr:false",
-                ],
-                RepoRoot).ConfigureAwait(false);
-
-            if (packSdk.ExitCode != 0)
+            else
             {
-                throw new InvalidOperationException($"Failed to pack DotRack.Sdk:\n{packSdk.CombinedOutput}");
+                var abstractionsProj = Path.Combine(RepoRoot, "src", "DotRack.Abstractions", "DotRack.Abstractions.csproj");
+                var sdkProj = Path.Combine(RepoRoot, "src", "DotRack.Sdk", "DotRack.Sdk.csproj");
+                var configuration =
+#if DEBUG
+                    "Debug";
+#else
+                    "Release";
+#endif
+                var sharedDir = Path.Combine(Path.GetTempPath(), $"dotrack-shared-sdk-feed-{Environment.ProcessId}-{Guid.NewGuid():N}");
+                Directory.CreateDirectory(sharedDir);
+
+                await using (await AcquirePackLockAsync().ConfigureAwait(false))
+                {
+                    var packAbs = await RunDotnetAsync(
+                        [
+                            "pack",
+                            abstractionsProj,
+                            "-c", configuration,
+                            "--no-restore",
+                            "-o", sharedDir,
+                            $"-p:PackageVersion={_sdkTestVersion}",
+                            $"-p:Version={_sdkTestVersion}",
+                            "-nr:false",
+                        ],
+                        RepoRoot).ConfigureAwait(false);
+
+                    if (packAbs.ExitCode != 0)
+                    {
+                        throw new InvalidOperationException($"Failed to pack DotRack.Abstractions:\n{packAbs.CombinedOutput}");
+                    }
+
+                    var packSdk = await RunDotnetAsync(
+                        [
+                            "pack",
+                            sdkProj,
+                            "-c", configuration,
+                            "--no-restore",
+                            "-o", sharedDir,
+                            $"-p:PackageVersion={_sdkTestVersion}",
+                            $"-p:Version={_sdkTestVersion}",
+                            "-nr:false",
+                        ],
+                        RepoRoot).ConfigureAwait(false);
+
+                    if (packSdk.ExitCode != 0)
+                    {
+                        throw new InvalidOperationException($"Failed to pack DotRack.Sdk:\n{packSdk.CombinedOutput}");
+                    }
+                }
+
+                s_sharedFeedDir = sharedDir;
+                s_sharedSdkVersion = _sdkTestVersion;
+                foreach (var nupkg in Directory.EnumerateFiles(sharedDir, "*.nupkg"))
+                {
+                    File.Copy(nupkg, Path.Combine(_feedDir, Path.GetFileName(nupkg)), overwrite: true);
+                }
             }
+        }
+        finally
+        {
+            SharedFeedGate.Release();
         }
 
         // Write isolated Directory.Build.props & Directory.Packages.props inside workspace for test plugins
@@ -461,14 +503,14 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
     public async Task<CommandRunResult> BuildInlinePluginAsync(
         string projectName,
         string sourceCode,
-        string? extraProjectReference = null)
+        string? extraAssemblyReference = null)
     {
         var projectDir = Path.Combine(_workspaceRoot, "invalid-plugins", projectName);
         Directory.CreateDirectory(projectDir);
 
-        var extraRefXml = string.IsNullOrWhiteSpace(extraProjectReference)
+        var extraRefXml = string.IsNullOrWhiteSpace(extraAssemblyReference)
             ? string.Empty
-            : $"  <ItemGroup>\n    <ProjectReference Include=\"{System.Security.SecurityElement.Escape(extraProjectReference)}\" />\n  </ItemGroup>";
+            : $"  <ItemGroup>\n    <Reference Include=\"{System.Security.SecurityElement.Escape(Path.GetFileNameWithoutExtension(extraAssemblyReference))}\">\n      <HintPath>{System.Security.SecurityElement.Escape(extraAssemblyReference)}</HintPath>\n    </Reference>\n  </ItemGroup>";
 
         var csproj = $"""
             <Project Sdk="Microsoft.NET.Sdk">
@@ -536,7 +578,7 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
     private static async Task<FileStream> AcquirePackLockAsync()
     {
         var lockPath = Path.Combine(Path.GetTempPath(), "dotrack-sdk-pack-fixture.lock");
-        var deadline = DateTimeOffset.UtcNow.AddMinutes(2);
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(4);
 
         while (true)
         {

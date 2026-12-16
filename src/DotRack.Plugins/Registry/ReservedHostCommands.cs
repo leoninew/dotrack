@@ -12,6 +12,8 @@ public static class ReservedHostCommands
         "source",
         "plugin",
         "doctor",
+        "completion",
+        "__complete",
         "help",
     };
 
