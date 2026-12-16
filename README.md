@@ -6,6 +6,7 @@ DotRack 提供统一的命令行宿主、声明式命令开发 SDK、原生 NuGe
 
 ## 文档索引
 
+- [架构设计](docs/architecture.md)
 - [范围边界与演进路线图](docs/roadmap.md)
 - [前代原型复盘（devcloud-cli / pomelo-cli）](docs/background-audit.md)
 - [仓库开发约定](AGENTS.md)
@@ -15,7 +16,7 @@ DotRack 提供统一的命令行宿主、声明式命令开发 SDK、原生 NuGe
 - `src/`：核心契约与打包 SDK、命令引擎、原生 NuGet 插件运行时与宿主应用
 - `tests/`：单元测试、集成测试与端到端插件契约测试（测试用假插件不随发行包发布）
 - `samples/`：供参考与验证的最小插件与自定义白标宿主示例
-- `docs/`：架构设计、范围边界与演进路线图
+- `docs/`：架构设计、范围边界与演进路线图、SpecFlow 变更记录
 
 ## 环境要求
 
@@ -24,4 +25,5 @@ DotRack 提供统一的命令行宿主、声明式命令开发 SDK、原生 NuGe
 
 ## 当前状态
 
-仓库已完成基础初始化与 M1–M4 路线图定稿，下一步进入 M1 架构设计与编码实施。
+- **M1（已完成并验收通过）**：双目标（`net8.0;net10.0`）5 项目与 4 测试项目解决方案、`DotRack.Abstractions` 纯契约、`DotRack.Core` 命令引擎（内封 `System.CommandLine` 2.0）、跨平台 `IHostPaths` 与 5 层多 Profile 分层配置、内置 `version`/`config` 命令、`DotRack.Host` 极薄工具入口（`--no-plugin` 早解析与信号→`130` 退出码）以及双目标全套测试与 5 包打包验证（详见 `docs/verification/20261216-dotrack-platform.md`）。
+- **M2–M4（计划中）**：`DotRack.Sdk` 自动打包与 Manifest、原生 ALC 插件隔离按需懒加载、原生 `NuGet.Protocol` 私有源与 `doctor` 诊断、Shell 补全/脚手架/敏感配置脱敏与发布基线。
