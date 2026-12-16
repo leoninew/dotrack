@@ -56,7 +56,7 @@ public sealed class NuGetPluginFeedFixture : IAsyncLifetime
         RefitBuildDir = Path.Combine(refitBeta.ProjectDirectory, "bin", "Release", currentTfm);
 
         // 2. Pack additional genuine SemVer2 versions of BasicTestPlugin using the same temp project copy
-        var nugetConfigPath = Path.GetFullPath(Path.Combine(basic100.ProjectDirectory, "..", "..", "nuget.config"));
+        var nugetConfigPath = _sdkFixture.NuGetConfigPath;
         var csprojPath = Path.Combine(basic100.ProjectDirectory, "BasicTestPlugin.csproj");
 
         BasicV110Nupkg = await PackVersionAsync(csprojPath, basic100.ProjectDirectory, nugetConfigPath, "1.1.0").ConfigureAwait(false);

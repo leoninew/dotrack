@@ -317,6 +317,8 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
 
     public string RepoRoot { get; }
 
+    public string NuGetConfigPath => _nugetConfigPath;
+
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_feedDir);

@@ -85,7 +85,7 @@ if [[ -n "${VERSION}" ]]; then
 fi
 
 echo "==> Building DotRack.sln (Release, net8.0 + net10.0)..."
-dotnet build "${SLN_PATH}" -c Release "${VERSION_ARGS[@]}"
+dotnet build "${SLN_PATH}" -c Release ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}
 
 if [[ "${SKIP_TESTS}" != "true" ]]; then
   echo "==> Running full dual-target test suite..."
@@ -93,7 +93,7 @@ if [[ "${SKIP_TESTS}" != "true" ]]; then
 fi
 
 echo "==> Packing core DotRack NuGet packages to ${OUTPUT_DIR}..."
-dotnet pack "${SLN_PATH}" -c Release --no-build -o "${OUTPUT_NATIVE}" "${VERSION_ARGS[@]}"
+dotnet pack "${SLN_PATH}" -c Release --no-build -o "${OUTPUT_NATIVE}" ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}
 
 EXPECTED_PREFIXES=(
   "DotRack.Abstractions"
@@ -109,7 +109,7 @@ shopt -u nullglob
 
 if [[ "${#PACKED_FILES[@]}" -ne 5 ]]; then
   echo "Error: expected exactly 5 core .nupkg packages, found ${#PACKED_FILES[@]}." >&2
-  printf '  %s\n' "${PACKED_FILES[@]}" >&2
+  printf '  %s\n' ${PACKED_FILES[@]+"${PACKED_FILES[@]}"} >&2
   exit 1
 fi
 

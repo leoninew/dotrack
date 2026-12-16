@@ -50,7 +50,7 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
         var basicPack = await sdkFixture.PackTestPluginAsync("BasicTestPlugin", "DotRack.TestPlugins.Basic.1.0.0.nupkg");
         Assert.True(basicPack.ExitCode == 0, basicPack.CombinedOutput);
         var sdkFixtureRoot = Path.GetFullPath(Path.Combine(basicPack.ProjectDirectory, "..", ".."));
-        var nugetConfigPath = Path.Combine(sdkFixtureRoot, "nuget.config");
+        var nugetConfigPath = sdkFixture.NuGetConfigPath;
         var localFeedDir = Path.Combine(sdkFixtureRoot, "feed");
         var sdkNupkg = Directory.GetFiles(localFeedDir, "DotRack.Sdk.*.nupkg").Single();
         var sdkFileName = Path.GetFileNameWithoutExtension(sdkNupkg);
