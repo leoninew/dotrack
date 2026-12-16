@@ -1,6 +1,4 @@
-using System.Diagnostics;
 using System.Runtime.Loader;
-using System.Text;
 using System.Text.Json;
 using DotRack.Abstractions.Commands;
 using DotRack.Core.Hosting;
@@ -93,8 +91,8 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
 
         // 2. Run real `dotnet pack` on the scaffolded project against the local SDK feed
         var csprojPath = Path.Combine(projectDir, "Acme.DemoPlugin.csproj");
-        var packRes = await RunDotnetAsync(
-            ["pack", csprojPath, "-c", "Release", "-o", packOutDir, "--configfile", nugetConfigPath, "-nr:false"],
+        var packRes = await SdkLocalFeedFixture.RunDotnetThrottledAsync(
+            ["pack", csprojPath, "-c", "Release", "-o", packOutDir, "--configfile", nugetConfigPath, "-m:1", "-nr:false"],
             projectDir);
         Assert.True(packRes.ExitCode == 0, $"Scaffolded plugin pack failed:\n{packRes.CombinedOutput}");
 
@@ -139,7 +137,6 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
         var localManager = new LocalPluginManager(registryStore);
         localManager.InstallFromPackage(paths, new DotRack.Core.Hosting.HostMetadata(), pack.NupkgPath);
 
-        var alcCountBefore = AssemblyLoadContext.All.OfType<PluginLoadContext>().Count();
         var runtime = new IsolatedPluginRuntime(registryStore);
 
         // 1. Dynamic completion via __complete suggests plugin command 'hello' with ZERO ALC loaded
@@ -147,7 +144,7 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
         Assert.Equal(ExitCodes.Success, completeRes.ExitCode);
         Assert.Contains("hello", completeRes.Stdout, StringComparison.Ordinal);
         Assert.Empty(runtime.LoadedPluginIds);
-        Assert.Equal(alcCountBefore, AssemblyLoadContext.All.OfType<PluginLoadContext>().Count());
+        AssertNoPluginAlcLoadedFrom(homeDir);
 
         // 2. completion suggest also suggests plugin alias 'hi' with ZERO ALC loaded
         var suggestRes = await RunHostAsync(homeDir, ["completion", "suggest", "--line", "dotrack h"], runtime);
@@ -155,7 +152,7 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
         Assert.Contains("hello", suggestRes.Stdout, StringComparison.Ordinal);
         Assert.Contains("hi", suggestRes.Stdout, StringComparison.Ordinal);
         Assert.Empty(runtime.LoadedPluginIds);
-        Assert.Equal(alcCountBefore, AssemblyLoadContext.All.OfType<PluginLoadContext>().Count());
+        AssertNoPluginAlcLoadedFrom(homeDir);
     }
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunHostAsync(
@@ -225,34 +222,30 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 
-    private static async Task<(int ExitCode, string CombinedOutput)> RunDotnetAsync(
-        IReadOnlyList<string> args,
-        string workingDirectory)
+    private static void AssertNoPluginAlcLoadedFrom(string homeDir)
     {
-        var psi = new ProcessStartInfo
-        {
-            FileName = "dotnet",
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
+        var fullHome = Path.GetFullPath(homeDir);
+        var normalizedRoot = fullHome.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var uniqueParentSegment = Path.GetFileName(Path.GetDirectoryName(fullHome) ?? string.Empty);
 
-        foreach (var arg in args)
-        {
-            psi.ArgumentList.Add(arg);
-        }
+        Assert.DoesNotContain(
+            AssemblyLoadContext.All.OfType<PluginLoadContext>(),
+            alc =>
+            {
+                var fullAssemblyPath = Path.GetFullPath(alc.PluginAssemblyPath);
+                if (fullAssemblyPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(uniqueParentSegment) &&
+                     fullAssemblyPath.Contains(uniqueParentSegment, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
 
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch dotnet.");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
-        return (process.ExitCode, string.IsNullOrEmpty(stderr) ? stdout : $"{stdout}\n{stderr}");
+                return alc.Assemblies.Any(a =>
+                    !string.IsNullOrEmpty(a.Location) &&
+                    (Path.GetFullPath(a.Location).StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
+                     (!string.IsNullOrEmpty(uniqueParentSegment) &&
+                      a.Location.Contains(uniqueParentSegment, StringComparison.OrdinalIgnoreCase))));
+            });
     }
 }

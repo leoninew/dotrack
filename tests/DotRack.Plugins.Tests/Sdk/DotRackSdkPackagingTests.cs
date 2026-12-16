@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
@@ -297,12 +298,20 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
 {
     private readonly string _workspaceRoot;
     private static readonly SemaphoreSlim SharedFeedGate = new(1, 1);
+    private static readonly SemaphoreSlim SubprocessGate = new(2, 2);
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> PluginPackLocks = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, PackPluginResult> PackedPluginCache = new(StringComparer.OrdinalIgnoreCase);
+    private static string? s_sharedWorkspaceRoot;
     private static string? s_sharedFeedDir;
+    private static string? s_sharedNuGetConfigPath;
     private static string? s_sharedSdkVersion;
+    private static int s_processExitRegistered;
 
     private readonly string _feedDir;
     private readonly string _globalPackagesDir;
     private readonly string _nugetConfigPath;
+    private readonly ConcurrentDictionary<string, PackPluginResult> _materializedInWorkspace = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _workspaceMaterializeLocks = new(StringComparer.OrdinalIgnoreCase);
     private string _sdkTestVersion;
 
     public SdkLocalFeedFixture()
@@ -333,21 +342,7 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
             ? $"  <fallbackPackageFolders>\n    <add key=\"AmbientCache\" value=\"{System.Security.SecurityElement.Escape(ambientNugetCache)}\" />\n  </fallbackPackageFolders>"
             : string.Empty;
 
-        var nugetConfig = $"""
-            <?xml version="1.0" encoding="utf-8"?>
-            <configuration>
-              <config>
-                <add key="globalPackagesFolder" value="{System.Security.SecurityElement.Escape(_globalPackagesDir)}" />
-              </config>
-              <packageSources>
-                <clear />
-                <add key="LocalSdkFeed" value="{System.Security.SecurityElement.Escape(_feedDir)}" />
-                <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-              </packageSources>
-            {fallbackSection}
-            </configuration>
-            """;
-        await File.WriteAllTextAsync(_nugetConfigPath, nugetConfig, Encoding.UTF8).ConfigureAwait(false);
+        await WriteNuGetConfigAsync(_nugetConfigPath, _globalPackagesDir, _feedDir, fallbackSection).ConfigureAwait(false);
 
         // Pack DotRack.Abstractions and DotRack.Sdk ONCE per test process and reuse across all fixtures in this process.
         await SharedFeedGate.WaitAsync().ConfigureAwait(false);
@@ -371,8 +366,15 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
 #else
                     "Release";
 #endif
-                var sharedDir = Path.Combine(Path.GetTempPath(), $"dotrack-shared-sdk-feed-{Environment.ProcessId}-{Guid.NewGuid():N}");
-                Directory.CreateDirectory(sharedDir);
+                var sharedWorkspace = Path.Combine(Path.GetTempPath(), $"dotrack-shared-sdk-ws-{Environment.ProcessId}-{Guid.NewGuid():N}");
+                var sharedFeed = Path.Combine(sharedWorkspace, "feed");
+                var sharedGlobalPackages = Path.Combine(sharedWorkspace, "nuget-cache");
+                var sharedNuGetConfig = Path.Combine(sharedWorkspace, "NuGet.config");
+                Directory.CreateDirectory(sharedFeed);
+                Directory.CreateDirectory(sharedGlobalPackages);
+
+                await WriteNuGetConfigAsync(sharedNuGetConfig, sharedGlobalPackages, sharedFeed, fallbackSection).ConfigureAwait(false);
+                await WriteTestPluginPropsAsync(sharedWorkspace, _sdkTestVersion).ConfigureAwait(false);
 
                 await using (await AcquirePackLockAsync().ConfigureAwait(false))
                 {
@@ -382,9 +384,10 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
                             abstractionsProj,
                             "-c", configuration,
                             "--no-restore",
-                            "-o", sharedDir,
+                            "-o", sharedFeed,
                             $"-p:PackageVersion={_sdkTestVersion}",
                             $"-p:Version={_sdkTestVersion}",
+                            "-m:1",
                             "-nr:false",
                         ],
                         RepoRoot).ConfigureAwait(false);
@@ -400,9 +403,10 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
                             sdkProj,
                             "-c", configuration,
                             "--no-restore",
-                            "-o", sharedDir,
+                            "-o", sharedFeed,
                             $"-p:PackageVersion={_sdkTestVersion}",
                             $"-p:Version={_sdkTestVersion}",
+                            "-m:1",
                             "-nr:false",
                         ],
                         RepoRoot).ConfigureAwait(false);
@@ -413,9 +417,13 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
                     }
                 }
 
-                s_sharedFeedDir = sharedDir;
+                s_sharedWorkspaceRoot = sharedWorkspace;
+                s_sharedFeedDir = sharedFeed;
+                s_sharedNuGetConfigPath = sharedNuGetConfig;
                 s_sharedSdkVersion = _sdkTestVersion;
-                foreach (var nupkg in Directory.EnumerateFiles(sharedDir, "*.nupkg"))
+                RegisterProcessExitCleanup();
+
+                foreach (var nupkg in Directory.EnumerateFiles(sharedFeed, "*.nupkg"))
                 {
                     File.Copy(nupkg, Path.Combine(_feedDir, Path.GetFileName(nupkg)), overwrite: true);
                 }
@@ -427,30 +435,7 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
         }
 
         // Write isolated Directory.Build.props & Directory.Packages.props inside workspace for test plugins
-        var repoRootBuildProps = Path.Combine(RepoRoot, "Directory.Build.props");
-        var repoRootPackagesProps = Path.Combine(RepoRoot, "Directory.Packages.props");
-
-        var testPluginsBuildProps = $"""
-            <Project>
-              <Import Project="{System.Security.SecurityElement.Escape(repoRootBuildProps)}" />
-              <PropertyGroup>
-                <IncludeInternalsVisibleTo>false</IncludeInternalsVisibleTo>
-                <IsPackable>true</IsPackable>
-                <Authors>DotRack Test Suite</Authors>
-              </PropertyGroup>
-            </Project>
-            """;
-        await File.WriteAllTextAsync(Path.Combine(_workspaceRoot, "Directory.Build.props"), testPluginsBuildProps, Encoding.UTF8).ConfigureAwait(false);
-
-        var testPluginsPackagesProps = $"""
-            <Project>
-              <Import Project="{System.Security.SecurityElement.Escape(repoRootPackagesProps)}" />
-              <ItemGroup>
-                <PackageVersion Include="DotRack.Sdk" Version="{_sdkTestVersion}" />
-              </ItemGroup>
-            </Project>
-            """;
-        await File.WriteAllTextAsync(Path.Combine(_workspaceRoot, "Directory.Packages.props"), testPluginsPackagesProps, Encoding.UTF8).ConfigureAwait(false);
+        await WriteTestPluginPropsAsync(_workspaceRoot, _sdkTestVersion).ConfigureAwait(false);
     }
 
     public Task DisposeAsync()
@@ -470,36 +455,121 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    public async Task<PackPluginResult> PackTestPluginAsync(string pluginFolderName, string expectedNupkgFileName)
+    public async Task<PackPluginResult> PackTestPluginAsync(
+        string pluginFolderName,
+        string expectedNupkgFileName,
+        string? versionOverride = null)
     {
-        var sourceDir = Path.Combine(RepoRoot, "tests", "TestPlugins", pluginFolderName);
-        var copyDir = Path.Combine(_workspaceRoot, "plugins", pluginFolderName);
-        var packOutDir = Path.Combine(_workspaceRoot, "packed", pluginFolderName);
-        Directory.CreateDirectory(copyDir);
-        Directory.CreateDirectory(packOutDir);
-
-        foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.TopDirectoryOnly))
+        var cacheKey = $"{pluginFolderName}@{versionOverride ?? "default"}";
+        if (_materializedInWorkspace.TryGetValue(cacheKey, out var alreadyMaterialized))
         {
-            File.Copy(file, Path.Combine(copyDir, Path.GetFileName(file)), overwrite: true);
+            return alreadyMaterialized;
         }
 
-        var csprojPath = Path.Combine(copyDir, $"{pluginFolderName}.csproj");
-        var res = await RunDotnetAsync(
-            [
-                "pack",
-                csprojPath,
-                "-c", "Release",
-                "-o", packOutDir,
-                "--configfile", _nugetConfigPath,
-                "-nr:false",
-            ],
-            copyDir).ConfigureAwait(false);
+        var keyLock = PluginPackLocks.GetOrAdd(cacheKey, static _ => new SemaphoreSlim(1, 1));
 
-        return new PackPluginResult(
-            res.ExitCode,
-            res.CombinedOutput,
-            copyDir,
-            Path.Combine(packOutDir, expectedNupkgFileName));
+        PackPluginResult cached;
+        await keyLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!PackedPluginCache.TryGetValue(cacheKey, out cached!))
+            {
+                var sharedWorkspace = s_sharedWorkspaceRoot
+                    ?? throw new InvalidOperationException("SdkLocalFeedFixture has not been initialized.");
+                var sharedNuGetConfig = s_sharedNuGetConfigPath
+                    ?? throw new InvalidOperationException("SdkLocalFeedFixture has not been initialized.");
+
+                var safeFolder = string.IsNullOrWhiteSpace(versionOverride)
+                    ? pluginFolderName
+                    : $"{pluginFolderName}-{versionOverride}";
+                var sourceDir = Path.Combine(RepoRoot, "tests", "TestPlugins", pluginFolderName);
+                var sharedCopyDir = Path.Combine(sharedWorkspace, "plugins", safeFolder);
+                var sharedPackOutDir = Path.Combine(sharedWorkspace, "packed", safeFolder);
+                Directory.CreateDirectory(sharedCopyDir);
+                Directory.CreateDirectory(sharedPackOutDir);
+
+                foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.TopDirectoryOnly))
+                {
+                    File.Copy(file, Path.Combine(sharedCopyDir, Path.GetFileName(file)), overwrite: true);
+                }
+
+                var csprojPath = Path.Combine(sharedCopyDir, $"{pluginFolderName}.csproj");
+                var packArgs = new List<string>
+                {
+                    "pack",
+                    csprojPath,
+                    "-c", "Release",
+                    "-o", sharedPackOutDir,
+                    "--configfile", sharedNuGetConfig,
+                    "-m:1",
+                    "-nr:false",
+                };
+                if (!string.IsNullOrWhiteSpace(versionOverride))
+                {
+                    packArgs.Add($"-p:Version={versionOverride}");
+                }
+
+                var res = await RunDotnetThrottledAsync(packArgs, sharedCopyDir).ConfigureAwait(false);
+
+                cached = new PackPluginResult(
+                    res.ExitCode,
+                    res.CombinedOutput,
+                    sharedCopyDir,
+                    Path.Combine(sharedPackOutDir, expectedNupkgFileName));
+
+                if (res.ExitCode == 0)
+                {
+                    PackedPluginCache[cacheKey] = cached;
+                }
+            }
+        }
+        finally
+        {
+            keyLock.Release();
+        }
+
+        // Materialize an isolated per-fixture copy ONCE (excluding obj/) so tests never share mutable project directories
+        // and repeated calls within the same fixture never overwrite DLLs already memory-mapped by a PluginLoadContext on Windows.
+        var materializeLock = _workspaceMaterializeLocks.GetOrAdd(cacheKey, static _ => new SemaphoreSlim(1, 1));
+        await materializeLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_materializedInWorkspace.TryGetValue(cacheKey, out var existing))
+            {
+                return existing;
+            }
+
+            var destSubDir = string.IsNullOrWhiteSpace(versionOverride)
+                ? pluginFolderName
+                : $"{pluginFolderName}-{versionOverride}";
+            var copyDir = Path.Combine(_workspaceRoot, "plugins", destSubDir);
+            var packOutDir = Path.Combine(_workspaceRoot, "packed", destSubDir);
+            CopyDirectoryExcludingObj(cached.ProjectDirectory, copyDir);
+            Directory.CreateDirectory(packOutDir);
+
+            var destNupkgPath = Path.Combine(packOutDir, expectedNupkgFileName);
+            if (File.Exists(cached.NupkgPath))
+            {
+                File.Copy(cached.NupkgPath, destNupkgPath, overwrite: true);
+            }
+
+            var materialized = new PackPluginResult(
+                cached.ExitCode,
+                cached.CombinedOutput,
+                copyDir,
+                destNupkgPath);
+
+            if (cached.ExitCode == 0)
+            {
+                _materializedInWorkspace[cacheKey] = materialized;
+            }
+
+            return materialized;
+        }
+        finally
+        {
+            materializeLock.Release();
+        }
     }
 
     public async Task<CommandRunResult> BuildInlinePluginAsync(
@@ -532,15 +602,29 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
         await File.WriteAllTextAsync(csprojPath, csproj, Encoding.UTF8).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(projectDir, "Plugin.cs"), sourceCode, Encoding.UTF8).ConfigureAwait(false);
 
-        return await RunDotnetAsync(
+        return await RunDotnetThrottledAsync(
             [
                 "build",
                 csprojPath,
                 "-c", "Release",
                 "--configfile", _nugetConfigPath,
+                "-m:1",
                 "-nr:false",
             ],
             projectDir).ConfigureAwait(false);
+    }
+
+    public static async Task<CommandRunResult> RunDotnetThrottledAsync(IReadOnlyList<string> args, string workingDirectory)
+    {
+        await SubprocessGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await RunDotnetAsync(args, workingDirectory).ConfigureAwait(false);
+        }
+        finally
+        {
+            SubprocessGate.Release();
+        }
     }
 
     private static async Task<CommandRunResult> RunDotnetAsync(IReadOnlyList<string> args, string workingDirectory)
@@ -568,13 +652,125 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
 
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try
+        {
+            await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // Process already exited.
+            }
+
+            throw new TimeoutException($"Timed out after 5 minutes running: dotnet {string.Join(' ', args)}", ex);
+        }
 
         var stdout = await stdoutTask.ConfigureAwait(false);
         var stderr = await stderrTask.ConfigureAwait(false);
         var combined = string.IsNullOrEmpty(stderr) ? stdout : $"{stdout}\n{stderr}";
         return new CommandRunResult(process.ExitCode, combined);
+    }
+
+    private static async Task WriteNuGetConfigAsync(
+        string nugetConfigPath,
+        string globalPackagesDir,
+        string feedDir,
+        string fallbackSection)
+    {
+        var nugetConfig = $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <config>
+                <add key="globalPackagesFolder" value="{System.Security.SecurityElement.Escape(globalPackagesDir)}" />
+              </config>
+              <packageSources>
+                <clear />
+                <add key="LocalSdkFeed" value="{System.Security.SecurityElement.Escape(feedDir)}" />
+                <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+              </packageSources>
+            {fallbackSection}
+            </configuration>
+            """;
+        await File.WriteAllTextAsync(nugetConfigPath, nugetConfig, Encoding.UTF8).ConfigureAwait(false);
+    }
+
+    private async Task WriteTestPluginPropsAsync(string targetWorkspaceRoot, string sdkVersion)
+    {
+        var repoRootBuildProps = Path.Combine(RepoRoot, "Directory.Build.props");
+        var repoRootPackagesProps = Path.Combine(RepoRoot, "Directory.Packages.props");
+
+        var testPluginsBuildProps = $"""
+            <Project>
+              <Import Project="{System.Security.SecurityElement.Escape(repoRootBuildProps)}" />
+              <PropertyGroup>
+                <IncludeInternalsVisibleTo>false</IncludeInternalsVisibleTo>
+                <IsPackable>true</IsPackable>
+                <Authors>DotRack Test Suite</Authors>
+              </PropertyGroup>
+            </Project>
+            """;
+        await File.WriteAllTextAsync(Path.Combine(targetWorkspaceRoot, "Directory.Build.props"), testPluginsBuildProps, Encoding.UTF8).ConfigureAwait(false);
+
+        var testPluginsPackagesProps = $"""
+            <Project>
+              <Import Project="{System.Security.SecurityElement.Escape(repoRootPackagesProps)}" />
+              <ItemGroup>
+                <PackageVersion Include="DotRack.Sdk" Version="{sdkVersion}" />
+              </ItemGroup>
+            </Project>
+            """;
+        await File.WriteAllTextAsync(Path.Combine(targetWorkspaceRoot, "Directory.Packages.props"), testPluginsPackagesProps, Encoding.UTF8).ConfigureAwait(false);
+    }
+
+    private static void CopyDirectoryExcludingObj(string sourceDir, string destinationDir)
+    {
+        Directory.CreateDirectory(destinationDir);
+
+        foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            File.Copy(file, Path.Combine(destinationDir, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (var subDir in Directory.EnumerateDirectories(sourceDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            var name = Path.GetFileName(subDir);
+            if (string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            CopyDirectoryExcludingObj(subDir, Path.Combine(destinationDir, name));
+        }
+    }
+
+    private static void RegisterProcessExitCleanup()
+    {
+        if (Interlocked.Exchange(ref s_processExitRegistered, 1) != 0)
+        {
+            return;
+        }
+
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            var dir = s_sharedWorkspaceRoot;
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+            {
+                try
+                {
+                    Directory.Delete(dir, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Best-effort cleanup on process exit.
+                }
+            }
+        };
     }
 
     private static async Task<FileStream> AcquirePackLockAsync()

@@ -1,6 +1,4 @@
-using System.Diagnostics;
 using System.IO.Compression;
-using System.Text;
 using DotRack.Plugins.Tests.Sdk;
 using Xunit;
 
@@ -55,16 +53,26 @@ public sealed class NuGetPluginFeedFixture : IAsyncLifetime
         RefitV120Beta1Nupkg = refitBeta.NupkgPath;
         RefitBuildDir = Path.Combine(refitBeta.ProjectDirectory, "bin", "Release", currentTfm);
 
-        // 2. Pack additional genuine SemVer2 versions of BasicTestPlugin using the same temp project copy
-        var nugetConfigPath = _sdkFixture.NuGetConfigPath;
-        var csprojPath = Path.Combine(basic100.ProjectDirectory, "BasicTestPlugin.csproj");
+        // 2. Pack additional genuine SemVer2 versions of BasicTestPlugin via the process-cached SDK fixture
+        var basic110 = await _sdkFixture
+            .PackTestPluginAsync("BasicTestPlugin", "DotRack.TestPlugins.Basic.1.1.0.nupkg", versionOverride: "1.1.0")
+            .ConfigureAwait(false);
+        Assert.True(basic110.ExitCode == 0, $"Failed to pack Basic 1.1.0:\n{basic110.CombinedOutput}");
+        BasicV110Nupkg = basic110.NupkgPath;
 
-        BasicV110Nupkg = await PackVersionAsync(csprojPath, basic100.ProjectDirectory, nugetConfigPath, "1.1.0").ConfigureAwait(false);
-        BasicV120Beta1Nupkg = await PackVersionAsync(csprojPath, basic100.ProjectDirectory, nugetConfigPath, "1.2.0-beta.1").ConfigureAwait(false);
-        var cleanV200 = await PackVersionAsync(csprojPath, basic100.ProjectDirectory, nugetConfigPath, "2.0.0").ConfigureAwait(false);
+        var basic120Beta1 = await _sdkFixture
+            .PackTestPluginAsync("BasicTestPlugin", "DotRack.TestPlugins.Basic.1.2.0-beta.1.nupkg", versionOverride: "1.2.0-beta.1")
+            .ConfigureAwait(false);
+        Assert.True(basic120Beta1.ExitCode == 0, $"Failed to pack Basic 1.2.0-beta.1:\n{basic120Beta1.CombinedOutput}");
+        BasicV120Beta1Nupkg = basic120Beta1.NupkgPath;
+
+        var cleanV200 = await _sdkFixture
+            .PackTestPluginAsync("BasicTestPlugin", "DotRack.TestPlugins.Basic.2.0.0.nupkg", versionOverride: "2.0.0")
+            .ConfigureAwait(false);
+        Assert.True(cleanV200.ExitCode == 0, $"Failed to pack Basic 2.0.0:\n{cleanV200.CombinedOutput}");
 
         // 3. Produce a tampered 2.0.0 .nupkg (valid nuspec/manifest version 2.0.0, corrupted payload DLL byte -> SHA-256 mismatch)
-        BasicV200TamperedNupkg = CreateTamperedCopy(cleanV200, Path.Combine(_workRoot, "DotRack.TestPlugins.Basic.2.0.0.tampered.nupkg"));
+        BasicV200TamperedNupkg = CreateTamperedCopy(cleanV200.NupkgPath, Path.Combine(_workRoot, "DotRack.TestPlugins.Basic.2.0.0.tampered.nupkg"));
     }
 
     public async Task DisposeAsync()
@@ -82,57 +90,6 @@ public sealed class NuGetPluginFeedFixture : IAsyncLifetime
                 // Best-effort cleanup.
             }
         }
-    }
-
-    private async Task<string> PackVersionAsync(
-        string csprojPath,
-        string workingDirectory,
-        string nugetConfigPath,
-        string version)
-    {
-        var outDir = Path.Combine(_workRoot, $"pack-{version}");
-        Directory.CreateDirectory(outDir);
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = "dotnet",
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
-
-        string[] args =
-        [
-            "pack",
-            csprojPath,
-            "-c", "Release",
-            "-o", outDir,
-            $"--configfile", nugetConfigPath,
-            $"-p:Version={version}",
-            "-nr:false",
-        ];
-
-        foreach (var arg in args)
-        {
-            psi.ArgumentList.Add(arg);
-        }
-
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch dotnet pack.");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
-        Assert.True(process.ExitCode == 0, $"dotnet pack -p:Version={version} failed:\n{stdout}\n{stderr}");
-
-        var expectedPath = Path.Combine(outDir, $"DotRack.TestPlugins.Basic.{version}.nupkg");
-        Assert.True(File.Exists(expectedPath), $"Expected packed file '{expectedPath}' was not produced.");
-        return expectedPath;
     }
 
     private static string CreateTamperedCopy(string originalNupkg, string tamperedPath)

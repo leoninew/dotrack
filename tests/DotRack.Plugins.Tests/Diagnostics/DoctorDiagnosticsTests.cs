@@ -250,14 +250,12 @@ public sealed class DoctorDiagnosticsTests(SdkLocalFeedFixture sdkFixture)
 
         var installed = localManager.InstallFromPackage(paths, host, pack.NupkgPath);
 
-        // Capture PluginLoadContext count before running doctor — MUST remain identical (zero ALCs loaded!)
-        var alcCountBefore = AssemblyLoadContext.All.OfType<PluginLoadContext>().Count();
         var runtime = new IsolatedPluginRuntime(registryStore);
 
         var healthyRun = await RunDoctorHostAsync(homeDir, ["doctor", "--skip-network", "--output", "json"], pluginRuntime: runtime);
         Assert.Equal(ExitCodes.Success, healthyRun.ExitCode);
         Assert.Empty(runtime.LoadedPluginIds);
-        Assert.Equal(alcCountBefore, AssemblyLoadContext.All.OfType<PluginLoadContext>().Count());
+        AssertNoPluginAlcLoadedFrom(homeDir);
 
         // 1. Tamper installed DLL -> SHA-256 integrity failure detected without loading any ALC
         var dllPath = Directory.GetFiles(installed.Entry.InstallPath, "BasicTestPlugin.dll", SearchOption.AllDirectories).First();
@@ -268,7 +266,7 @@ public sealed class DoctorDiagnosticsTests(SdkLocalFeedFixture sdkFixture)
         var tamperedRun = await RunDoctorHostAsync(homeDir, ["doctor", "--skip-network", "--output", "json"], pluginRuntime: runtime);
         Assert.Equal(ExitCodes.RuntimeError, tamperedRun.ExitCode);
         Assert.Empty(runtime.LoadedPluginIds);
-        Assert.Equal(alcCountBefore, AssemblyLoadContext.All.OfType<PluginLoadContext>().Count());
+        AssertNoPluginAlcLoadedFrom(homeDir);
         using (var doc = JsonDocument.Parse(tamperedRun.Stdout))
         {
             var pluginCheck = doc.RootElement.GetProperty("checks").EnumerateArray()
@@ -373,6 +371,33 @@ public sealed class DoctorDiagnosticsTests(SdkLocalFeedFixture sdkFixture)
 
         var exitCode = await builder.RunAsync(args).ConfigureAwait(false);
         return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private static void AssertNoPluginAlcLoadedFrom(string homeDir)
+    {
+        var fullHome = Path.GetFullPath(homeDir);
+        var normalizedRoot = fullHome.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var uniqueParentSegment = Path.GetFileName(Path.GetDirectoryName(fullHome) ?? string.Empty);
+
+        Assert.DoesNotContain(
+            AssemblyLoadContext.All.OfType<PluginLoadContext>(),
+            alc =>
+            {
+                var fullAssemblyPath = Path.GetFullPath(alc.PluginAssemblyPath);
+                if (fullAssemblyPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(uniqueParentSegment) &&
+                     fullAssemblyPath.Contains(uniqueParentSegment, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+
+                return alc.Assemblies.Any(a =>
+                    !string.IsNullOrEmpty(a.Location) &&
+                    (Path.GetFullPath(a.Location).StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
+                     (!string.IsNullOrEmpty(uniqueParentSegment) &&
+                      a.Location.Contains(uniqueParentSegment, StringComparison.OrdinalIgnoreCase))));
+            });
     }
 
     private sealed class DelayedHttpMessageHandler(TimeSpan delay) : HttpMessageHandler

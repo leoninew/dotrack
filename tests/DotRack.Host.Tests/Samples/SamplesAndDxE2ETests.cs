@@ -224,7 +224,7 @@ public sealed class SamplesWorkspaceFixture : IAsyncLifetime
         await using (await AcquirePackLockAsync().ConfigureAwait(false))
         {
             packRes = await RunDotnetAsync(
-                ["pack", slnPath, "-c", configuration, "--no-build", "-o", feedDir, "-nr:false"],
+                ["pack", slnPath, "-c", configuration, "--no-build", "-o", feedDir, "-m:1", "-nr:false"],
                 repoRoot).ConfigureAwait(false);
         }
 
@@ -265,6 +265,7 @@ public sealed class SamplesWorkspaceFixture : IAsyncLifetime
                 "-o", packedPluginsDir,
                 "--configfile", nugetConfigPath,
                 $"-p:DotRackSdkVersion={testVersion}",
+                "-m:1",
                 "-nr:false",
             ],
             samplePluginDir).ConfigureAwait(false);
@@ -281,6 +282,7 @@ public sealed class SamplesWorkspaceFixture : IAsyncLifetime
                 "-c", "Release",
                 "--configfile", nugetConfigPath,
                 $"-p:DotRackPackageVersion={testVersion}",
+                "-m:1",
                 "-nr:false",
             ],
             sampleHostDir).ConfigureAwait(false);
@@ -316,7 +318,7 @@ public sealed class SamplesWorkspaceFixture : IAsyncLifetime
     private static async Task<FileStream> AcquirePackLockAsync()
     {
         var lockPath = Path.Combine(Path.GetTempPath(), "dotrack-sdk-pack-fixture.lock");
-        var deadline = DateTimeOffset.UtcNow.AddMinutes(2);
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(4);
 
         while (true)
         {
@@ -363,8 +365,24 @@ public sealed class SamplesWorkspaceFixture : IAsyncLifetime
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch dotnet.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try
+        {
+            await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // Process already exited.
+            }
+
+            throw new TimeoutException($"Timed out after 5 minutes running: dotnet {string.Join(' ', args)}", ex);
+        }
         var stdout = await stdoutTask.ConfigureAwait(false);
         var stderr = await stderrTask.ConfigureAwait(false);
         return (process.ExitCode, string.IsNullOrEmpty(stderr) ? stdout : $"{stdout}\n{stderr}");

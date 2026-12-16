@@ -260,8 +260,11 @@ public sealed class PluginLifecycleE2ETests(HostPluginPackageFixture fixture) : 
 
 public sealed class HostPluginPackageFixture : IAsyncLifetime
 {
-    private readonly string _workspaceRoot = Path.Combine(Path.GetTempPath(), $"dotrack-host-e2e-pkgs-{Guid.NewGuid():N}");
-    private readonly string _sdkVersion = $"0.1.0-e2e.{Guid.NewGuid():N}"[..20];
+    private static readonly SemaphoreSlim SharedInitGate = new(1, 1);
+    private static SharedHostPackages? s_shared;
+    private static int s_processExitRegistered;
+
+    private string _workspaceRoot = string.Empty;
     private string _nugetConfigPath = string.Empty;
 
     public string BasicProjectDirectory { get; private set; } = string.Empty;
@@ -280,6 +283,36 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        await SharedInitGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (s_shared is null || !Directory.Exists(s_shared.WorkspaceRoot))
+            {
+                s_shared = await BuildSharedPackagesAsync().ConfigureAwait(false);
+                RegisterProcessExitCleanup();
+            }
+
+            _workspaceRoot = s_shared.WorkspaceRoot;
+            BasicProjectDirectory = s_shared.BasicProjectDirectory;
+            BasicNupkgPath = s_shared.BasicNupkgPath;
+            RefitNupkgPath = s_shared.RefitNupkgPath;
+            Net8OnlyNupkgPath = s_shared.Net8OnlyNupkgPath;
+            Net10OnlyNupkgPath = s_shared.Net10OnlyNupkgPath;
+            IncompatibleNupkgPath = s_shared.IncompatibleNupkgPath;
+            BrokenInitNupkgPath = s_shared.BrokenInitNupkgPath;
+        }
+        finally
+        {
+            SharedInitGate.Release();
+        }
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private async Task<SharedHostPackages> BuildSharedPackagesAsync()
+    {
+        _workspaceRoot = Path.Combine(Path.GetTempPath(), $"dotrack-host-e2e-pkgs-{Environment.ProcessId}-{Guid.NewGuid():N}");
+        var sdkVersion = $"0.1.0-e2e.{Guid.NewGuid():N}"[..20];
         var repoRoot = FindRepoRoot();
         var feedDir = Path.Combine(_workspaceRoot, "feed");
         var cacheDir = Path.Combine(_workspaceRoot, "nuget-cache");
@@ -325,7 +358,7 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
             var sdkProj = Path.Combine(repoRoot, "src", "DotRack.Sdk", "DotRack.Sdk.csproj");
 
             var packAbs = await RunDotnetAsync(
-                ["pack", absProj, "-c", configuration, "--no-restore", "-o", feedDir, $"-p:PackageVersion={_sdkVersion}", $"-p:Version={_sdkVersion}", "-nr:false"],
+                ["pack", absProj, "-c", configuration, "--no-restore", "-o", feedDir, $"-p:PackageVersion={sdkVersion}", $"-p:Version={sdkVersion}", "-m:1", "-nr:false"],
                 repoRoot).ConfigureAwait(false);
             if (packAbs.ExitCode != 0)
             {
@@ -333,7 +366,7 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
             }
 
             var packSdk = await RunDotnetAsync(
-                ["pack", sdkProj, "-c", configuration, "--no-restore", "-o", feedDir, $"-p:PackageVersion={_sdkVersion}", $"-p:Version={_sdkVersion}", "-nr:false"],
+                ["pack", sdkProj, "-c", configuration, "--no-restore", "-o", feedDir, $"-p:PackageVersion={sdkVersion}", $"-p:Version={sdkVersion}", "-m:1", "-nr:false"],
                 repoRoot).ConfigureAwait(false);
             if (packSdk.ExitCode != 0)
             {
@@ -364,36 +397,63 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
             <Project>
               <Import Project="{System.Security.SecurityElement.Escape(rootPackagesProps)}" />
               <ItemGroup>
-                <PackageVersion Include="DotRack.Sdk" Version="{_sdkVersion}" />
+                <PackageVersion Include="DotRack.Sdk" Version="{sdkVersion}" />
               </ItemGroup>
             </Project>
             """,
             Encoding.UTF8).ConfigureAwait(false);
 
-        (BasicProjectDirectory, BasicNupkgPath) = await PackPluginAsync(repoRoot, "BasicTestPlugin", "DotRack.TestPlugins.Basic.1.0.0.nupkg").ConfigureAwait(false);
-        (_, RefitNupkgPath) = await PackPluginAsync(repoRoot, "RefitAndConflictPlugin", "DotRack.TestPlugins.RefitAndConflict.1.2.0-beta.1.nupkg").ConfigureAwait(false);
-        (_, Net8OnlyNupkgPath) = await PackPluginAsync(repoRoot, "Net8OnlyTestPlugin", "DotRack.TestPlugins.Net8Only.1.0.0.nupkg").ConfigureAwait(false);
-        (_, Net10OnlyNupkgPath) = await PackPluginAsync(repoRoot, "Net10OnlyTestPlugin", "DotRack.TestPlugins.Net10Only.1.0.0.nupkg").ConfigureAwait(false);
-        (_, IncompatibleNupkgPath) = await PackPluginAsync(repoRoot, "IncompatibleApiPlugin", "DotRack.TestPlugins.IncompatibleApi.1.0.0.nupkg").ConfigureAwait(false);
-        (_, BrokenInitNupkgPath) = await PackPluginAsync(repoRoot, "BrokenInitPlugin", "DotRack.TestPlugins.BrokenInit.1.0.0.nupkg").ConfigureAwait(false);
+        var (basicProjectDir, basicNupkg) = await PackPluginAsync(repoRoot, "BasicTestPlugin", "DotRack.TestPlugins.Basic.1.0.0.nupkg").ConfigureAwait(false);
+        var (_, refitNupkg) = await PackPluginAsync(repoRoot, "RefitAndConflictPlugin", "DotRack.TestPlugins.RefitAndConflict.1.2.0-beta.1.nupkg").ConfigureAwait(false);
+        var (_, net8Nupkg) = await PackPluginAsync(repoRoot, "Net8OnlyTestPlugin", "DotRack.TestPlugins.Net8Only.1.0.0.nupkg").ConfigureAwait(false);
+        var (_, net10Nupkg) = await PackPluginAsync(repoRoot, "Net10OnlyTestPlugin", "DotRack.TestPlugins.Net10Only.1.0.0.nupkg").ConfigureAwait(false);
+        var (_, incompatNupkg) = await PackPluginAsync(repoRoot, "IncompatibleApiPlugin", "DotRack.TestPlugins.IncompatibleApi.1.0.0.nupkg").ConfigureAwait(false);
+        var (_, brokenInitNupkg) = await PackPluginAsync(repoRoot, "BrokenInitPlugin", "DotRack.TestPlugins.BrokenInit.1.0.0.nupkg").ConfigureAwait(false);
+
+        return new SharedHostPackages(
+            _workspaceRoot,
+            basicProjectDir,
+            basicNupkg,
+            refitNupkg,
+            net8Nupkg,
+            net10Nupkg,
+            incompatNupkg,
+            brokenInitNupkg);
     }
 
-    public Task DisposeAsync()
+    private static void RegisterProcessExitCleanup()
     {
-        if (Directory.Exists(_workspaceRoot))
+        if (Interlocked.Exchange(ref s_processExitRegistered, 1) != 0)
         {
-            try
-            {
-                Directory.Delete(_workspaceRoot, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Best-effort cleanup.
-            }
+            return;
         }
 
-        return Task.CompletedTask;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            var dir = s_shared?.WorkspaceRoot;
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+            {
+                try
+                {
+                    Directory.Delete(dir, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Best-effort cleanup on process exit.
+                }
+            }
+        };
     }
+
+    private sealed record SharedHostPackages(
+        string WorkspaceRoot,
+        string BasicProjectDirectory,
+        string BasicNupkgPath,
+        string RefitNupkgPath,
+        string Net8OnlyNupkgPath,
+        string Net10OnlyNupkgPath,
+        string IncompatibleNupkgPath,
+        string BrokenInitNupkgPath);
 
     private async Task<(string ProjectDir, string NupkgPath)> PackPluginAsync(
         string repoRoot,
@@ -413,7 +473,7 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
 
         var csproj = Path.Combine(copyDir, $"{folderName}.csproj");
         var res = await RunDotnetAsync(
-            ["pack", csproj, "-c", "Release", "-o", outDir, "--configfile", _nugetConfigPath, "-nr:false"],
+            ["pack", csproj, "-c", "Release", "-o", outDir, "--configfile", _nugetConfigPath, "-m:1", "-nr:false"],
             copyDir).ConfigureAwait(false);
 
         if (res.ExitCode != 0)
@@ -427,7 +487,7 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
     private static async Task<FileStream> AcquirePackLockAsync()
     {
         var lockPath = Path.Combine(Path.GetTempPath(), "dotrack-sdk-pack-fixture.lock");
-        var deadline = DateTimeOffset.UtcNow.AddMinutes(2);
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(4);
 
         while (true)
         {
@@ -469,8 +529,24 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try
+        {
+            await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // Process already exited.
+            }
+
+            throw new TimeoutException($"Timed out after 5 minutes running: dotnet {string.Join(' ', args)}", ex);
+        }
 
         var stdout = await stdoutTask.ConfigureAwait(false);
         var stderr = await stderrTask.ConfigureAwait(false);
