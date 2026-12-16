@@ -1,9 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeInternalsVisibleTo>false</IncludeInternalsVisibleTo>
     <SuppressDependenciesWhenPacking>false</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
+    <GenerateNuspecDependsOn>$(GenerateNuspecDependsOn);_CollectDotRackSdkTaskFiles</GenerateNuspecDependsOn>
     <Description>MSBuild packaging SDK and manifest tooling for DotRack plugins.</Description>
   </PropertyGroup>
 
@@ -12,8 +15,32 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="build\DotRack.Sdk.props" Pack="true" PackagePath="build\;buildTransitive\" />
-    <None Include="build\DotRack.Sdk.targets" Pack="true" PackagePath="build\;buildTransitive\" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="System.Reflection.MetadataLoadContext" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="build\DotRack.Sdk.props" Pack="true" PackagePath="build\;buildTransitive\;buildMultiTargeting\" />
+    <None Include="build\DotRack.Sdk.targets" Pack="true" PackagePath="build\;buildTransitive\;buildMultiTargeting\" />
     <None Include="build\_._" Pack="true" PackagePath="lib\net8.0\;lib\net10.0\" />
   </ItemGroup>
+
+  <Target Name="_CollectDotRackSdkTaskFiles">
+    <PropertyGroup>
+      <_DotRackSdkTaskOutputDir>$(MSBuildProjectDirectory)\bin\$(Configuration)\net8.0</_DotRackSdkTaskOutputDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PackageFiles Include="$(_DotRackSdkTaskOutputDir)\DotRack.Sdk.dll">
+        <PackagePath>tasks/net8.0/</PackagePath>
+      </_PackageFiles>
+      <_PackageFiles Include="$(_DotRackSdkTaskOutputDir)\DotRack.Sdk.deps.json"
+                     Condition="Exists('$(_DotRackSdkTaskOutputDir)\DotRack.Sdk.deps.json')">
+        <PackagePath>tasks/net8.0/</PackagePath>
+      </_PackageFiles>
+      <_PackageFiles Include="$(_DotRackSdkTaskOutputDir)\System.Reflection.MetadataLoadContext.dll"
+                     Condition="Exists('$(_DotRackSdkTaskOutputDir)\System.Reflection.MetadataLoadContext.dll')">
+        <PackagePath>tasks/net8.0/</PackagePath>
+      </_PackageFiles>
+    </ItemGroup>
+  </Target>
 </Project>

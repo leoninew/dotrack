@@ -1,6 +1,21 @@
 <Project>
-  <!-- DotRack.Sdk M1 MSBuild props placeholder (expanded in M2 with automatic plugin packaging and manifest generation). -->
   <PropertyGroup>
     <DotRackSdkImported>true</DotRackSdkImported>
+    <DotRackEnablePluginPackaging Condition="'$(DotRackEnablePluginPackaging)' == ''">true</DotRackEnablePluginPackaging>
+    <DotRackHostApiVersion Condition="'$(DotRackHostApiVersion)' == ''">0.1</DotRackHostApiVersion>
+    <DotRackMinHostVersion Condition="'$(DotRackMinHostVersion)' == ''">0.1.0</DotRackMinHostVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(DotRackEnablePluginPackaging)' == 'true'">
+    <!-- Produce complete .deps.json and copy all third-party / runtime assets cleanly -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+
+    <!-- Pack plugin assets exclusively under dotrack/<tfm>/ with custom DotRackPlugin package type -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageType>DotRackPlugin</PackageType>
+    <!-- Assemblies intentionally live under dotrack/<tfm>/ rather than lib/<tfm>/ to prevent accidental PackageReference usage -->
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
   </PropertyGroup>
 </Project>

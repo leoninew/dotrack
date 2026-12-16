@@ -1,0 +1,9 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <IncludeInternalsVisibleTo>false</IncludeInternalsVisibleTo>
+    <IsPackable>true</IsPackable>
+    <Authors>DotRack Test Suite</Authors>
+  </PropertyGroup>
+</Project>

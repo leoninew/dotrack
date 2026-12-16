@@ -1,3 +1,4 @@
+using DotRack.Abstractions.Commands;
 using DotRack.Core.Hosting;
 using DotRack.Plugins;
 
@@ -20,6 +21,14 @@ internal sealed class PluginRuntimeBootstrapHook(
             return;
         }
 
+        var pluginBuilder = new CorePluginBuilder(
+            context.Configuration,
+            context.Services,
+            context.Host,
+            context.Paths,
+            context.Commands,
+            deferCommit: true);
+
         var initContext = new PluginInitializationContext(
             context.Host,
             context.Paths,
@@ -28,11 +37,32 @@ internal sealed class PluginRuntimeBootstrapHook(
             pluginOptions,
             context.StandardError,
             context.Stage0.FirstCommandToken,
-            entry => context.Commands.AddPlaceholderCommand(
+            registerPlaceholderCommand: entry => context.Commands.AddPlaceholderCommand(
                 entry.Name,
                 entry.Description,
                 entry.Aliases,
-                entry.PluginId));
+                entry.PluginId),
+            pluginBuilder: pluginBuilder,
+            removePlaceholderCommand: name => context.Commands.RemovePlaceholderCommand(name),
+            registerDegradedCommand: (entry, diagnosticMessage) =>
+            {
+                context.Commands.AddCommand(entry.Name, cmd =>
+                {
+                    cmd.WithDescription($"[degraded] {entry.Description ?? entry.PluginId}")
+                        .WithAllowUnmatchedTokens()
+                        .WithHandler((cmdCtx, _) =>
+                        {
+                            cmdCtx.Output.WriteError(diagnosticMessage);
+                            return Task.FromResult(ExitCodes.RuntimeError);
+                        });
+
+                    if (entry.Aliases is { Count: > 0 })
+                    {
+                        cmd.WithAliases([.. entry.Aliases]);
+                    }
+                });
+            },
+            commitPluginRegistration: pluginBuilder.Commit);
 
         pluginRuntime.Initialize(initContext);
     }

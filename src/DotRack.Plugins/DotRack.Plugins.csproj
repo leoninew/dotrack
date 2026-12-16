@@ -7,4 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="..\DotRack.Abstractions\DotRack.Abstractions.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NuGet.Packaging" />
+  </ItemGroup>
 </Project>

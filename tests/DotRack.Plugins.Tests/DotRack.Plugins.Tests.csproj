@@ -4,6 +4,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\DotRack.Core\DotRack.Core.csproj" />
     <ProjectReference Include="..\..\src\DotRack.Plugins\DotRack.Plugins.csproj" />
   </ItemGroup>
 

@@ -1,6 +1,11 @@
 using DotRack.Abstractions.Commands;
 using DotRack.Core.Hosting;
 using DotRack.Plugins;
+using DotRack.Plugins.Commands;
+using DotRack.Plugins.Installation;
+using DotRack.Plugins.Loading;
+using DotRack.Plugins.Registry;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DotRack.Host;
 
@@ -11,7 +16,8 @@ public static class DotRackApplication
 {
     /// <summary>
     /// Creates a configured <see cref="DotRackHostBuilder"/> for the official <c>dotrack</c> host
-    /// with <see cref="IPluginRuntime"/> wired through <see cref="IPluginBootstrapHook"/>.
+    /// with built-in <c>plugin</c> management commands registered unconditionally (available even under <c>--no-plugin</c>)
+    /// and <see cref="IPluginRuntime"/> wired through <see cref="IPluginBootstrapHook"/>.
     /// </summary>
     public static DotRackHostBuilder CreateHostBuilder(
         IPluginRuntime? pluginRuntime = null,
@@ -20,13 +26,35 @@ public static class DotRackApplication
         TextWriter? standardError = null,
         IReadOnlyDictionary<string, string?>? environmentVariables = null)
     {
-        var runtime = pluginRuntime ?? new NullPluginRuntime();
+        var registryStore = new PluginRegistryStore();
+        var localPluginManager = new LocalPluginManager(registryStore);
+        var runtime = pluginRuntime ?? new IsolatedPluginRuntime(registryStore);
         var options = pluginOptions ?? new PluginHostOptions();
 
         var builder = new DotRackHostBuilder()
             .UseApplicationName("DotRack")
             .UseCommandName("dotrack")
             .UseEnvironmentVariablePrefix("DOTRACK_")
+            // Built-in plugin management services & commands are registered unconditionally
+            // so `dotrack --no-plugin plugin list/uninstall` always works for recovery.
+            .ConfigureServices((services, _) =>
+            {
+                services.AddSingleton(registryStore);
+                services.AddSingleton(localPluginManager);
+            })
+            .ConfigureCommands(commands =>
+            {
+                commands
+                    .AddCommand<PluginCommand>()
+                    .AddCommand<PluginInstallCommand>()
+                    .AddCommand<PluginLinkCommand>()
+                    .AddCommand<PluginUnlinkCommand>()
+                    .AddCommand<PluginListCommand>()
+                    .AddCommand<PluginInfoCommand>()
+                    .AddCommand<PluginEnableCommand>()
+                    .AddCommand<PluginDisableCommand>()
+                    .AddCommand<PluginUninstallCommand>();
+            })
             .AddPluginBootstrapHook(new PluginRuntimeBootstrapHook(runtime, options));
 
         if (standardOutput is not null)

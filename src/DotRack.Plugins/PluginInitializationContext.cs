@@ -1,4 +1,5 @@
 using DotRack.Abstractions.Host;
+using DotRack.Abstractions.Plugins;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,7 +23,11 @@ public sealed class PluginInitializationContext
         PluginHostOptions options,
         TextWriter standardError,
         string? firstCommandToken,
-        Action<CommandIndexEntry> registerPlaceholderCommand)
+        Action<CommandIndexEntry> registerPlaceholderCommand,
+        IPluginBuilder? pluginBuilder = null,
+        Action<string>? removePlaceholderCommand = null,
+        Action<CommandIndexEntry, string>? registerDegradedCommand = null,
+        Action? commitPluginRegistration = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(paths);
@@ -40,6 +45,10 @@ public sealed class PluginInitializationContext
         StandardError = standardError;
         FirstCommandToken = firstCommandToken;
         RegisterPlaceholderCommand = registerPlaceholderCommand;
+        PluginBuilder = pluginBuilder;
+        RemovePlaceholderCommand = removePlaceholderCommand;
+        RegisterDegradedCommand = registerDegradedCommand;
+        CommitPluginRegistration = commitPluginRegistration;
     }
 
     /// <summary>Gets the host metadata.</summary>
@@ -65,4 +74,22 @@ public sealed class PluginInitializationContext
 
     /// <summary>Gets a callback registering a Stage 1 lightweight placeholder command on the host.</summary>
     public Action<CommandIndexEntry> RegisterPlaceholderCommand { get; }
+
+    /// <summary>Gets the host <see cref="IPluginBuilder"/> used during Stage 2 single-plugin activation.</summary>
+    public IPluginBuilder? PluginBuilder { get; }
+
+    /// <summary>Gets a callback removing a previously registered Stage 1 placeholder command by primary name.</summary>
+    public Action<string>? RemovePlaceholderCommand { get; }
+
+    /// <summary>
+    /// Gets a callback registering a degraded diagnostic command that reports the failure reason to <c>stderr</c>
+    /// and exits with <c>ExitCodes.RuntimeError</c> (<c>1</c>).
+    /// </summary>
+    public Action<CommandIndexEntry, string>? RegisterDegradedCommand { get; }
+
+    /// <summary>
+    /// Gets an optional transactional commit callback invoked after <see cref="IDotRackPlugin.Configure"/> succeeds,
+    /// ensuring partial registrations from a throwing plugin never pollute host services or command trees.
+    /// </summary>
+    public Action? CommitPluginRegistration { get; }
 }

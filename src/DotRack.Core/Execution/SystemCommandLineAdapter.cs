@@ -120,12 +120,12 @@ internal sealed class SystemCommandLineAdapter
             command.Aliases.Add(alias);
         }
 
-        // Group-only parent commands render help when invoked cleanly, while keeping ClearsParseErrors = false
-        // so unknown options (e.g., `config --unknown`) still return exit code 2.
-        if (!descriptor.HasExecutionBody)
-        {
-            command.Action = GroupHelpAction.Instance;
-        }
+        // Group-only parent commands render help when invoked cleanly, while executable commands
+        // (including executable parent commands that also declare subcommands) get a non-null marker action
+        // so System.CommandLine does not emit "Required command was not provided." Both keep ClearsParseErrors = false.
+        command.Action = descriptor.HasExecutionBody
+            ? ExecutableCommandMarkerAction.Instance
+            : GroupHelpAction.Instance;
 
         var optionBindings = new List<OptionSymbolBinding>(descriptor.Options.Count);
         var shadowsGlobalOutput = false;
@@ -298,6 +298,13 @@ internal sealed class SystemCommandLineAdapter
         result.AddError(errorMessage ?? "Invalid collection value.");
         return null;
     }
+}
+
+internal sealed class ExecutableCommandMarkerAction : SynchronousCommandLineAction
+{
+    public static ExecutableCommandMarkerAction Instance { get; } = new();
+
+    public override int Invoke(ParseResult parseResult) => 0;
 }
 
 internal sealed class GroupHelpAction : SynchronousCommandLineAction
