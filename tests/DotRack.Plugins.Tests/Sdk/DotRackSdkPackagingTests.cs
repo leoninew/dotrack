@@ -317,7 +317,8 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
     public SdkLocalFeedFixture()
     {
         RepoRoot = FindRepoRoot();
-        _sdkTestVersion = $"0.1.0-sdktest.{Guid.NewGuid():N}"[..24];
+        var baseVersion = new DotRack.Core.Hosting.HostMetadata().Version.Split('-', '+')[0];
+        _sdkTestVersion = $"{baseVersion}-sdktest.{Guid.NewGuid():N}"[..24];
         _workspaceRoot = Path.Combine(Path.GetTempPath(), $"dotrack-sdk-fixture-{Guid.NewGuid():N}");
         _feedDir = Path.Combine(_workspaceRoot, "feed");
         _globalPackagesDir = Path.Combine(_workspaceRoot, "nuget-cache");
@@ -333,10 +334,9 @@ public sealed class SdkLocalFeedFixture : IAsyncLifetime
         Directory.CreateDirectory(_feedDir);
         Directory.CreateDirectory(_globalPackagesDir);
 
-        // Configure isolated globalPackagesFolder + fallback to existing local ~/.nuget/packages so tests stay fast and never pollute user cache.
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var ambientNugetCache = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
-            ?? Path.Combine(userProfile, ".nuget", "packages");
+        // Configure isolated globalPackagesFolder + fallback to existing local NuGet global packages folder so tests stay fast and never pollute user cache.
+        var ambientNugetCache = global::NuGet.Configuration.SettingsUtility.GetGlobalPackagesFolder(
+            global::NuGet.Configuration.Settings.LoadDefaultSettings(RepoRoot));
 
         var fallbackSection = Directory.Exists(ambientNugetCache)
             ? $"  <fallbackPackageFolders>\n    <add key=\"AmbientCache\" value=\"{System.Security.SecurityElement.Escape(ambientNugetCache)}\" />\n  </fallbackPackageFolders>"

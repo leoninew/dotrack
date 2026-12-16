@@ -231,7 +231,7 @@ args ─► Stage 0（启动早解析）
   "description": "Example DotRack plugin.",
   "authors": ["Acme Team"],
   "hostApiVersion": "0.1",
-  "minHostVersion": "0.1.0",
+  "minHostVersion": "0.0.1",
   "targets": {
     "net8.0": {
       "assembly": "dotrack/net8.0/Acme.Tools.MyPlugin.dll",

@@ -209,7 +209,7 @@ public sealed class SamplesWorkspaceFixture : IAsyncLifetime
         Directory.CreateDirectory(sampleHostDir);
         Directory.CreateDirectory(packedPluginsDir);
 
-        var testVersion = "0.1.0";
+        var testVersion = new DotRack.Core.Hosting.HostMetadata().Version;
         var configuration =
 #if DEBUG
             "Debug";
@@ -230,10 +230,8 @@ public sealed class SamplesWorkspaceFixture : IAsyncLifetime
 
         Assert.True(packRes.ExitCode == 0, $"Failed to pack DotRack.sln:\n{packRes.CombinedOutput}");
 
-        var userNuGetCache = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".nuget",
-            "packages");
+        var userNuGetCache = NuGet.Configuration.SettingsUtility.GetGlobalPackagesFolder(
+            NuGet.Configuration.Settings.LoadDefaultSettings(repoRoot));
 
         var nugetConfig = $"""
             <?xml version="1.0" encoding="utf-8"?>

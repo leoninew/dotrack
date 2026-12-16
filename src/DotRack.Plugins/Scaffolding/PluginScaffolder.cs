@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using DotRack.Plugins.Installation;
@@ -10,8 +11,27 @@ namespace DotRack.Plugins.Scaffolding;
 /// </summary>
 public sealed class PluginScaffoldOptions
 {
-    /// <summary>Default <c>DotRack.Sdk</c> package version written into scaffolded projects.</summary>
-    public const string DefaultSdkVersion = "0.1.0";
+    /// <summary>
+    /// Default <c>DotRack.Sdk</c> package version written into scaffolded projects,
+    /// resolved dynamically from the current <c>DotRack.Plugins</c> assembly version.
+    /// </summary>
+    public static string DefaultSdkVersion { get; } = ResolveDefaultSdkVersion();
+
+    private static string ResolveDefaultSdkVersion()
+    {
+        var assembly = typeof(PluginScaffoldOptions).Assembly;
+        var informational = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            var plusIndex = informational.IndexOf('+', StringComparison.Ordinal);
+            return plusIndex > 0 ? informational[..plusIndex] : informational;
+        }
+
+        return assembly.GetName().Version?.ToString(3) ?? "0.0.1";
+    }
 
     /// <summary>Gets or sets the plugin project and package identifier (for example, <c>Acme.HelloPlugin</c>).</summary>
     public required string Name { get; init; }

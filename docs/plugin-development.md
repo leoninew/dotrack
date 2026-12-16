@@ -10,14 +10,14 @@
 dotrack plugin init Acme.EchoPlugin \
   --dir ./Acme.EchoPlugin \
   --command echo-msg \
-  --sdk-version 0.1.0
+  --sdk-version 0.0.1
 ```
 
 常用选项：
 
 - `--dir` / `--output-dir <dir>`：目标生成目录（默认 `./<name>`，避免与全局 `--output text|json` 冲突）
 - `--command <name>`：顶层命令名（不得使用宿主保留名 `version`/`config`/`source`/`plugin`/`doctor`/`completion`/`__complete`/`help`）
-- `--sdk-version <version>`：`DotRack.Sdk` NuGet 包版本（默认 `0.1.0`）
+- `--sdk-version <version>`：`DotRack.Sdk` NuGet 包版本（默认跟随当前 DotRack 宿主版本，如 `0.0.1`）
 - `--force`：允许覆盖目标目录已有文件
 
 生成的 `.csproj` 只需引用 `DotRack.Sdk`（自动传递 `DotRack.Abstractions` 并激活 MSBuild 打包与静态扫描）：
@@ -34,7 +34,7 @@ dotrack plugin init Acme.EchoPlugin \
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" Version="0.1.0" />
+    <PackageReference Include="DotRack.Sdk" Version="0.0.1" />
   </ItemGroup>
 </Project>
 ```

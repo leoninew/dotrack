@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Intentionally does NOT import the repository root Directory.Build.props.
+    Keeps samples/ completely isolated from internal repository settings
+    (VersionPrefix, InternalsVisibleTo, IsPackable defaults) so building inside
+    samples/ behaves identically to copying a sample into an external repository.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

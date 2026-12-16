@@ -1,0 +1,199 @@
+name: DotRack Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'SemVer package version to build and verify (e.g. 0.0.1)'
+        required: true
+        type: string
+      publish_nuget:
+        description: 'Push packed packages to NuGet.org'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Verify, Pack & Publish NuGet
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate release version
+        id: meta
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH_NUGET: ${{ inputs.publish_nuget }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+            VERSION="${TAG_NAME#v}"
+            SHOULD_PUBLISH="true"
+            SHOULD_RELEASE="true"
+          else
+            VERSION="${INPUT_VERSION#v}"
+            TAG_NAME="v${VERSION}"
+            SHOULD_PUBLISH="${INPUT_PUBLISH_NUGET}"
+            SHOULD_RELEASE="false"
+          fi
+
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Error: invalid SemVer version '${VERSION}'." >&2
+            exit 1
+          fi
+
+          EXPECTED_PREFIX="$(sed -n 's/.*<VersionPrefix>\([^<]*\)<\/VersionPrefix>.*/\1/p' Directory.Build.props | head -n 1 | tr -d '\r\n ')"
+          BASE_VERSION="${VERSION%%-*}"
+          if [[ "${BASE_VERSION}" != "${EXPECTED_PREFIX}" ]]; then
+            echo "Error: release version base '${BASE_VERSION}' does not match Directory.Build.props <VersionPrefix> '${EXPECTED_PREFIX}'." >&2
+            exit 1
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "${VERSION}" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag_name=${TAG_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "should_publish=${SHOULD_PUBLISH}" >> "${GITHUB_OUTPUT}"
+          echo "should_release=${SHOULD_RELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "==> Resolved release version: ${VERSION} (tag=${TAG_NAME}, prerelease=${IS_PRERELEASE}, publish=${SHOULD_PUBLISH}, gh_release=${SHOULD_RELEASE})"
+
+      - name: Setup .NET 8 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup .NET 10 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify SDK versions
+        shell: bash
+        run: dotnet --info
+
+      - name: Build, test, and pack release packages
+        shell: bash
+        run: bash scripts/pack-release.sh --version "${{ steps.meta.outputs.version }}" --output ./artifacts/release
+
+      - name: Run fresh-environment E2E verification
+        shell: bash
+        run: bash scripts/verify-e2e.sh --version "${{ steps.meta.outputs.version }}"
+
+      - name: Verify samples/DotRack.Samples.sln against packed feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build samples/DotRack.Samples.sln -c Release \
+            -p:DotRackSdkVersion="${{ steps.meta.outputs.version }}" \
+            -p:RestoreAdditionalProjectSources="$(pwd)/artifacts/release"
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd artifacts/release
+            sha256sum *.nupkg *.snupkg > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotrack-release-${{ steps.meta.outputs.version }}
+          path: artifacts/release/*
+          if-no-files-found: error
+
+      - name: NuGet Login (OIDC Trusted Publishing)
+        id: nuget-login
+        if: steps.meta.outputs.should_publish == 'true' && vars.NUGET_USER != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push packages to NuGet.org
+        if: steps.meta.outputs.should_publish == 'true'
+        shell: bash
+        env:
+          NUGET_OIDC_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          NUGET_SECRET_KEY: ${{ secrets.NUGET_API_KEY }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          API_KEY="${NUGET_OIDC_KEY:-${NUGET_SECRET_KEY:-}}"
+          if [[ -z "${API_KEY}" ]]; then
+            echo "Error: NuGet credentials are not configured." >&2
+            echo "Configure either repository variable NUGET_USER (for NuGet Trusted Publishing / OIDC) or repository secret NUGET_API_KEY." >&2
+            exit 1
+          fi
+
+          # Push in dependency order; dotnet nuget push automatically pushes adjacent .snupkg symbol packages.
+          PACKAGES=(
+            "DotRack.Abstractions.${RELEASE_VERSION}.nupkg"
+            "DotRack.Core.${RELEASE_VERSION}.nupkg"
+            "DotRack.Plugins.${RELEASE_VERSION}.nupkg"
+            "DotRack.Sdk.${RELEASE_VERSION}.nupkg"
+            "DotRack.Host.${RELEASE_VERSION}.nupkg"
+          )
+
+          for pkg in "${PACKAGES[@]}"; do
+            echo "==> Pushing ${pkg} to NuGet.org..."
+            dotnet nuget push "./artifacts/release/${pkg}" \
+              --source https://api.nuget.org/v3/index.json \
+              --api-key "${API_KEY}" \
+              --skip-duplicate
+          done
+
+      - name: Create GitHub Release
+        if: steps.meta.outputs.should_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
+            EXTRA_ARGS+=("--prerelease")
+          fi
+
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            echo "==> GitHub Release ${TAG_NAME} already exists; uploading assets with --clobber..."
+            gh release upload "${TAG_NAME}" \
+              artifacts/release/*.nupkg \
+              artifacts/release/*.snupkg \
+              artifacts/release/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "${TAG_NAME}" \
+              artifacts/release/*.nupkg \
+              artifacts/release/*.snupkg \
+              artifacts/release/SHA256SUMS.txt \
+              --title "DotRack ${TAG_NAME}" \
+              --generate-notes \
+              ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+          fi

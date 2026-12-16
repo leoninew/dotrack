@@ -4,6 +4,50 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+PACKAGE_VERSION=""
+VERSION_EXPLICIT="false"
+
+usage() {
+  cat <<'EOF'
+Usage: bash scripts/verify-e2e.sh [options]
+
+Options:
+  --version <semver>   Package version to pack and verify (default: Directory.Build.props VersionPrefix)
+  -h, --help           Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version)
+      PACKAGE_VERSION="${2:-}"
+      if [[ -z "${PACKAGE_VERSION}" ]]; then
+        echo "Error: --version requires a value." >&2
+        exit 2
+      fi
+      VERSION_EXPLICIT="true"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Error: unknown option '$1'." >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ -z "${PACKAGE_VERSION}" ]]; then
+  PACKAGE_VERSION="$(sed -n 's/.*<VersionPrefix>\([^<]*\)<\/VersionPrefix>.*/\1/p' "${REPO_ROOT}/Directory.Build.props" | head -n 1 | tr -d '\r\n ')"
+  if [[ -z "${PACKAGE_VERSION}" ]]; then
+    echo "Error: could not resolve <VersionPrefix> from Directory.Build.props." >&2
+    exit 1
+  fi
+fi
+
 START_SECONDS="${SECONDS}"
 BASE_TMP="${TMPDIR:-/tmp}"
 BASE_TMP="${BASE_TMP%/}"
@@ -34,8 +78,12 @@ PLUGIN_PROJ_DIR="${WORK_ROOT}/Acme.QuickStartPlugin"
 
 mkdir -p "${FEED_DIR}" "${PLUGIN_FEED_DIR}" "${TOOLS_DIR}" "${HOME_DIR}" "${NUGET_CACHE_DIR}"
 
-echo "==> [1/8] Packing 5 DotRack core packages into isolated local feed..."
-bash "${SCRIPT_DIR}/pack-release.sh" --skip-tests --output "${FEED_DIR}"
+echo "==> [1/8] Packing 5 DotRack core packages (version ${PACKAGE_VERSION}) into isolated local feed..."
+if [[ "${VERSION_EXPLICIT}" == "true" ]]; then
+  bash "${SCRIPT_DIR}/pack-release.sh" --skip-tests --version "${PACKAGE_VERSION}" --output "${FEED_DIR}"
+else
+  bash "${SCRIPT_DIR}/pack-release.sh" --skip-tests --output "${FEED_DIR}"
+fi
 
 FEED_NATIVE="$(to_native_path "${FEED_DIR}")"
 PLUGIN_FEED_NATIVE="$(to_native_path "${PLUGIN_FEED_DIR}")"
@@ -44,7 +92,10 @@ HOME_NATIVE="$(to_native_path "${HOME_DIR}")"
 NUGET_CACHE_NATIVE="$(to_native_path "${NUGET_CACHE_DIR}")"
 PLUGIN_PROJ_NATIVE="$(to_native_path "${PLUGIN_PROJ_DIR}")"
 
-AMBIENT_CACHE="${NUGET_PACKAGES:-${HOME}/.nuget/packages}"
+AMBIENT_CACHE="$(dotnet nuget locals global-packages --list 2>/dev/null | sed -n 's/^global-packages:[[:space:]]*//p' | head -n 1 | tr -d '\r\n')"
+if [[ -z "${AMBIENT_CACHE}" ]]; then
+  AMBIENT_CACHE="${NUGET_PACKAGES:-${HOME}/.nuget/packages}"
+fi
 FALLBACK_XML=""
 if [[ -d "${AMBIENT_CACHE}" ]]; then
   AMBIENT_NATIVE="$(to_native_path "${AMBIENT_CACHE}")"
@@ -69,11 +120,11 @@ ${FALLBACK_XML}
 </configuration>
 EOF
 
-echo "==> [2/8] Installing dotrack CLI tool via dotnet tool install..."
+echo "==> [2/8] Installing dotrack CLI tool (${PACKAGE_VERSION}) via dotnet tool install..."
 dotnet tool install DotRack.Host \
   --tool-path "${TOOLS_NATIVE}" \
   --configfile "${NUGET_CONFIG_NATIVE}" \
-  --version 0.1.0
+  --version "${PACKAGE_VERSION}"
 
 DOTRACK_BIN="${TOOLS_DIR}/dotrack"
 if [[ -f "${TOOLS_DIR}/dotrack.exe" ]]; then
@@ -89,11 +140,12 @@ echo "${VERSION_JSON}"
 grep -q '"commandName": "dotrack"' <<< "${VERSION_JSON}"
 
 echo "==> [4/8] Scaffolding new dual-target plugin via dotrack plugin init..."
-"${DOTRACK_BIN}" plugin init Acme.QuickStartPlugin \
+INIT_JSON="$("${DOTRACK_BIN}" plugin init Acme.QuickStartPlugin \
   --dir "${PLUGIN_PROJ_NATIVE}" \
   --command quick-greet \
-  --sdk-version 0.1.0 \
-  --output json
+  --output json)"
+echo "${INIT_JSON}"
+grep -q "\"sdkVersion\": \"${PACKAGE_VERSION}\"" <<< "${INIT_JSON}"
 
 echo "==> [5/8] Packing scaffolded plugin (net8.0 + net10.0) into local directory source..."
 PACK_OUT="$(dotnet pack "${PLUGIN_PROJ_NATIVE}/Acme.QuickStartPlugin.csproj" \

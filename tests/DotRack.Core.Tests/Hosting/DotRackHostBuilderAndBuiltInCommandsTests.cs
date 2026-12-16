@@ -57,6 +57,21 @@ public sealed class DotRackHostBuilderAndBuiltInCommandsTests : IDisposable
     }
 
     [Fact]
+    public void HostMetadata_DefaultVersion_ResolvesFromAssemblyMetadata()
+    {
+        var metadata = new HostMetadata();
+        var informational = typeof(HostMetadata).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), inherit: false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .Single()
+            .InformationalVersion;
+        var expected = informational.Split('+', 2)[0];
+
+        Assert.False(string.IsNullOrWhiteSpace(expected));
+        Assert.Equal(expected, metadata.Version);
+    }
+
+    [Fact]
     public async Task ConfigGroupCommand_WithoutSubcommand_RendersHelpListingAllSixSubcommands()
     {
         var (code, stdout, stderr) = await RunHostAsync(["config"]);

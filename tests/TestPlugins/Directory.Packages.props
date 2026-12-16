@@ -2,7 +2,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <DotRackSdkPackageVersion Condition="'$(DotRackSdkPackageVersion)' == ''">0.1.0</DotRackSdkPackageVersion>
+    <DotRackSdkPackageVersion Condition="'$(DotRackSdkPackageVersion)' == ''">0.0.1</DotRackSdkPackageVersion>
   </PropertyGroup>
 
   <ItemGroup>

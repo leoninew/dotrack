@@ -312,7 +312,8 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
     private async Task<SharedHostPackages> BuildSharedPackagesAsync()
     {
         _workspaceRoot = Path.Combine(Path.GetTempPath(), $"dotrack-host-e2e-pkgs-{Environment.ProcessId}-{Guid.NewGuid():N}");
-        var sdkVersion = $"0.1.0-e2e.{Guid.NewGuid():N}"[..20];
+        var baseVersion = new DotRack.Core.Hosting.HostMetadata().Version.Split('-', '+')[0];
+        var sdkVersion = $"{baseVersion}-e2e.{Guid.NewGuid():N}"[..20];
         var repoRoot = FindRepoRoot();
         var feedDir = Path.Combine(_workspaceRoot, "feed");
         var cacheDir = Path.Combine(_workspaceRoot, "nuget-cache");
@@ -321,9 +322,8 @@ public sealed class HostPluginPackageFixture : IAsyncLifetime
         Directory.CreateDirectory(feedDir);
         Directory.CreateDirectory(cacheDir);
 
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var ambientCache = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
-            ?? Path.Combine(userProfile, ".nuget", "packages");
+        var ambientCache = NuGet.Configuration.SettingsUtility.GetGlobalPackagesFolder(
+            NuGet.Configuration.Settings.LoadDefaultSettings(repoRoot));
 
         var fallbackXml = Directory.Exists(ambientCache)
             ? $"  <fallbackPackageFolders>\n    <add key=\"AmbientCache\" value=\"{System.Security.SecurityElement.Escape(ambientCache)}\" />\n  </fallbackPackageFolders>"

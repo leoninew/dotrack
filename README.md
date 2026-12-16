@@ -31,16 +31,15 @@ bash scripts/pack-release.sh --output ./artifacts/feed
 dotnet tool install DotRack.Host \
   --tool-path ./artifacts/tools \
   --add-source ./artifacts/feed \
-  --version 0.1.0
+  --version 0.0.1
 
 export PATH="$(pwd)/artifacts/tools:$PATH"
 export DOTRACK_HOME="$(pwd)/artifacts/home"
 
-# 3. 脚手架创建双目标插件项目
+# 3. 脚手架创建双目标插件项目（默认自动对齐当前宿主版本）
 dotrack plugin init Acme.HelloPlugin \
   --dir ./artifacts/Acme.HelloPlugin \
-  --command hello-demo \
-  --sdk-version 0.1.0
+  --command hello-demo
 
 # 4. 打包新插件至本地目录源（通过本地 feed 解析 DotRack.Sdk）
 dotnet pack ./artifacts/Acme.HelloPlugin/Acme.HelloPlugin.csproj \
@@ -82,7 +81,7 @@ bash scripts/verify-e2e.sh
 
 - `src/`：5 个核心项目源码（`DotRack.Abstractions`、`DotRack.Core`、`DotRack.Plugins`、`DotRack.Sdk`、`DotRack.Host`）
 - `tests/`：4 套双目标测试项目与 `tests/TestPlugins/` 契约假插件（假插件不纳入 `DotRack.sln`，绝不随主包发布）
-- `samples/`：
+- `samples/`（通过独立解决方案 [samples/DotRack.Samples.sln](samples/README.md) 统一管理，不混入主发行包）：
   - [samples/MinimalPlugin](samples/MinimalPlugin/README.md)：最小双目标插件示例（DI、配置、`text|json` 与 `DotRack.Sdk` 自动打包）
   - [samples/WhiteLabelHost](samples/WhiteLabelHost/README.md)：自定义品牌白标宿主示例（`AcmeCli` / `acme` / `ACME_`）
 - `scripts/`：

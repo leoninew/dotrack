@@ -36,6 +36,14 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
     }
 
     [Fact]
+    public void PluginScaffoldOptions_DefaultSdkVersion_MatchesCurrentHostVersion()
+    {
+        var hostVersion = new DotRack.Core.Hosting.HostMetadata().Version;
+        Assert.False(string.IsNullOrWhiteSpace(hostVersion));
+        Assert.Equal(hostVersion, PluginScaffoldOptions.DefaultSdkVersion);
+    }
+
+    [Fact]
     public async Task PluginInit_ScaffoldsBuildsPacksInstallsAndExecutesDualTargetPlugin()
     {
         var homeDir = Path.Combine(_tempRoot, "home");

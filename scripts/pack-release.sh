@@ -76,7 +76,7 @@ compute_sha256() {
 
 SLN_PATH="$(to_native_path "${REPO_ROOT}/DotRack.sln")"
 mkdir -p "${OUTPUT_DIR}"
-rm -f "${OUTPUT_DIR}"/*.nupkg
+rm -f "${OUTPUT_DIR}"/*.nupkg "${OUTPUT_DIR}"/*.snupkg
 OUTPUT_NATIVE="$(to_native_path "${OUTPUT_DIR}")"
 
 VERSION_ARGS=()
@@ -105,6 +105,7 @@ EXPECTED_PREFIXES=(
 
 shopt -s nullglob
 PACKED_FILES=("${OUTPUT_DIR}"/*.nupkg)
+SYMBOL_FILES=("${OUTPUT_DIR}"/*.snupkg)
 shopt -u nullglob
 
 if [[ "${#PACKED_FILES[@]}" -ne 5 ]]; then
@@ -128,7 +129,34 @@ for prefix in "${EXPECTED_PREFIXES[@]}"; do
   fi
 done
 
-echo "==> Verified 5 core packages (SHA-256):"
-for pkg in "${PACKED_FILES[@]}"; do
+EXPECTED_SYMBOL_PREFIXES=(
+  "DotRack.Abstractions"
+  "DotRack.Core"
+  "DotRack.Plugins"
+)
+
+if [[ "${#SYMBOL_FILES[@]}" -ne 3 ]]; then
+  echo "Error: expected exactly 3 library .snupkg symbol packages, found ${#SYMBOL_FILES[@]}." >&2
+  printf '  %s\n' ${SYMBOL_FILES[@]+"${SYMBOL_FILES[@]}"} >&2
+  exit 1
+fi
+
+for prefix in "${EXPECTED_SYMBOL_PREFIXES[@]}"; do
+  matched="false"
+  for pkg in "${SYMBOL_FILES[@]}"; do
+    base="$(basename "${pkg}")"
+    if [[ "${base}" == "${prefix}."*".snupkg" ]]; then
+      matched="true"
+      break
+    fi
+  done
+  if [[ "${matched}" != "true" ]]; then
+    echo "Error: missing expected symbol package '${prefix}.*.snupkg' in ${OUTPUT_DIR}." >&2
+    exit 1
+  fi
+done
+
+echo "==> Verified 5 core packages and 3 symbol packages (SHA-256):"
+for pkg in "${PACKED_FILES[@]}" "${SYMBOL_FILES[@]}"; do
   compute_sha256 "${pkg}"
 done

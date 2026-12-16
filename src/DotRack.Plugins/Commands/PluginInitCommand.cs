@@ -24,7 +24,7 @@ public sealed class PluginInitCommand(PluginScaffolder scaffolder) : CommandBase
     public string? CommandName { get; set; }
 
     /// <summary>Gets or sets the <c>DotRack.Sdk</c> NuGet package version.</summary>
-    [Option("--sdk-version", Description = "DotRack.Sdk package version (default: 0.1.0).")]
+    [Option("--sdk-version", Description = "DotRack.Sdk package version (defaults to the current DotRack version).")]
     public string SdkVersion { get; set; } = PluginScaffoldOptions.DefaultSdkVersion;
 
     /// <summary>Gets or sets a value indicating whether existing files may be overwritten.</summary>

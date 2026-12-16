@@ -49,6 +49,17 @@ jobs:
         shell: bash
         run: bash scripts/pack-release.sh --skip-tests --output ./artifacts/release
 
+      - name: Build samples/DotRack.Samples.sln against packed feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          FEED_DIR="$(pwd)/artifacts/release"
+          if command -v cygpath >/dev/null 2>&1; then
+            FEED_DIR="$(cygpath -w "${FEED_DIR}")"
+          fi
+          dotnet build samples/DotRack.Samples.sln -c Release \
+            -p:RestoreAdditionalProjectSources="${FEED_DIR}"
+
       - name: Run fresh-environment 5-minute E2E verification
         shell: bash
         run: bash scripts/verify-e2e.sh
@@ -58,5 +69,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dotrack-nupkgs
-          path: artifacts/release/*.nupkg
+          path: |
+            artifacts/release/*.nupkg
+            artifacts/release/*.snupkg
           if-no-files-found: error
