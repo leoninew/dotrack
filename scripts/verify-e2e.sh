@@ -5,7 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 START_SECONDS="${SECONDS}"
-WORK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/dotrack-e2e-XXXXXX")"
+BASE_TMP="${TMPDIR:-/tmp}"
+BASE_TMP="${BASE_TMP%/}"
+WORK_ROOT="$(mktemp -d "${BASE_TMP}/dotrack-e2e-XXXXXX")"
 
 cleanup() {
   if [[ -n "${WORK_ROOT:-}" && -d "${WORK_ROOT}" ]]; then
