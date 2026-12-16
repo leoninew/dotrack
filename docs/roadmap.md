@@ -1,6 +1,7 @@
 # DotRack 范围边界与演进路线图
 
-状态：**已确认基线（尚未进入功能编码）**  
+状态：**M1–M4 全部里程碑已实现并通过双目标验收（`net8.0;net10.0`）**
+
 目标仓库：`<workspace>/dotrack`（默认分支 `develop`）
 
 ## 1. 产品定位与已确认决策
@@ -20,7 +21,7 @@ DotRack 是基于现代 .NET 构建的模块化、插件化 CLI 平台底座，�
 
 ## 2. 范围边界
 
-### 2.1 纳入范围（In-Scope，计划中）
+### 2.1 纳入范围（In-Scope，已全部实现）
 
 1. **纯契约与插件打包 SDK（`DotRack.Abstractions`、`DotRack.Sdk`）**
    - 公共契约彻底隐藏底层命令行解析库，保持极简稳定并遵循 SemVer。
@@ -61,7 +62,7 @@ DotRack 是基于现代 .NET 构建的模块化、插件化 CLI 平台底座，�
 
 ## 3. 分阶段演进路线图
 
-### M1：契约、命令引擎与宿主骨架
+### M1：契约、命令引擎与宿主骨架（已完成）
 
 **目标**：建立可编译、可测试、双目标（`net8.0;net10.0`）的 5 项目分层骨架，跑通宿主内置命令与执行规范。
 
@@ -70,7 +71,7 @@ DotRack 是基于现代 .NET 构建的模块化、插件化 CLI 平台底座，�
 - 完成 `DotRack.Host` 骨架：`DOTRACK_HOME` 路径解析、多 Profile 分层配置、`config get/set/unset/list/reset/path`、`version`、启动前早解析 `--no-plugin`。
 - **验收标准**：`dotnet build` 与 `dotnet test` 在 `net8.0` 与 `net10.0` 双目标全绿；命令非零退出码与 `Ctrl+C`（130）真实传播至进程退出码；`--output json` 可被管道干净解析（无日志混入 stdout）。
 
-### M2：隔离运行时与 SDK 自动打包闭环
+### M2：隔离运行时与 SDK 自动打包闭环（已完成）
 
 **目标**：在不联网前提下打通“开发插件 → `dotnet pack` → 本地安装/直连 → 懒加载执行 → 故障隔离”完整闭环。
 
@@ -80,7 +81,7 @@ DotRack 是基于现代 .NET 构建的模块化、插件化 CLI 平台底座，�
 - 实现 `plugin link / unlink / list / info / enable / disable` 及本地 `.nupkg` 离线安装。
 - **验收标准**：端到端测试覆盖：① 普通插件与含复杂第三方依赖（如 `Refit` 或独立版本依赖）插件正常隔离运行且不与宿主冲突；② 运行 `--help`/`version`/`config` 时零插件被加载；③ 损坏插件或 API 版本不兼容插件被拦截/降级，不影响 `plugin uninstall` 与其他正常插件；④ `net8.0` 与 `net10.0` 宿主均可加载匹配目标的插件包。
 
-### M3：原生 NuGet 客户端与私有源全生命周期
+### M3：原生 NuGet 客户端与私有源全生命周期（已完成）
 
 **目标**：打通公有与私有 NuGet 源的认证、查询、原子安装/升级/回滚与系统自检。
 
@@ -89,7 +90,7 @@ DotRack 是基于现代 .NET 构建的模块化、插件化 CLI 平台底座，�
 - 实现 `doctor` 诊断命令（校验 `DOTRACK_HOME`、配置有效性、已配置源连通性、已安装插件完整性、索引一致性与加载状态）。
 - **验收标准**：在本地目录源与本地私有 NuGet 服务（如 BaGet 容器）上通过端到端自动化集成测试，覆盖认证失败报错、prerelease 安装、版本升级、安装中断/校验失败回滚及 `doctor` 异常检出。
 
-### M4：开发者体验、低优先级增强与发布基线
+### M4：开发者体验、低优先级增强与发布基线（已完成）
 
 **目标**：完善开发体验、低优先级产品化能力与打包发布流程，达到首个对外可用版本标准。
 
@@ -99,11 +100,11 @@ DotRack 是基于现代 .NET 构建的模块化、插件化 CLI 平台底座，�
 - 完整活文档（架构说明、插件开发手册、私有源配置与运维指南）与打包/发布脚本或 CI 流水线。
 - **验收标准**：全新环境按文档可在 5 分钟内完成 `dotnet tool` 安装宿主、创建并打包插件、推至私有源并在宿主打通安装执行；全套双目标测试通过。
 
-## 4. M1 开工前需拍板的技术细节
+## 4. 已拍板并落地的核心技术决策
 
-进入 M1 编码前，建议在架构设计文档（`docs/architecture.md`）中优先明确以下设计点：
+以下原 M1 开工前待拍板技术细节均已在 `docs/architecture.md` 中定稿并随 M1–M4 实现落地：
 
-1. **底层解析库选型**：`System.CommandLine`（微软官方，与 .NET 10 同步稳定版）还是 `McMaster.Extensions.CommandLineUtils` 封装在 `DotRack.Core` 内部（契约层始终不泄露底层类型）。
-2. **宿主共享契约边界**：严格界定哪些程序集由宿主 ALC 共享（原则上仅限 `DotRack.Abstractions` 及极少必要 DI/Configuration/Logging 抽象），避免回归 `PreferSharedTypes=true` 导致的版本漂移。
-3. **私有源凭据存储策略**：Windows/Linux/macOS 跨平台下凭据优先级（环境变量 / `nuget.config` / 本机受保护存储或显式配置文件）。
-4. **插件包内目录布局规范**：`dotrack-plugin.json` 与 `lib/<tfm>/`（含 `.deps.json` 与 `runtimes/`）在 `.nupkg` 中的精确路径约定，确保与标准 NuGet 工具链及 `net8.0;net10.0` 多目标完全兼容。
+1. **底层解析库选型**：选定 `System.CommandLine` 2.0 GA 并严格内封于 `DotRack.Core`（`DotRack.Abstractions` 与 `DotRack.Core` 公开 API 均由反射单测锁定零泄露）。
+2. **宿主共享契约边界**：严格限定 5 个共享程序集白名单（`DotRack.Abstractions`、`Microsoft.Extensions.{DI,Configuration,Logging}.Abstractions`、`Microsoft.Extensions.Primitives`，基线 `8.0.x`）。
+3. **私有源凭据存储策略**：实现 5 级跨平台凭据解析链（`--password-stdin`/`--password-env` > 约定环境变量 > `secretRef: env:<VAR>` > Windows DPAPI / Keyring / 显式 POSIX `0600` > opt-in `nuget.config`）。
+4. **插件包内目录布局规范**：定稿 `dotrack-plugin.json` Schema v1 + `dotrack/<tfm>/` 双目标载荷布局（含 `.deps.json` 与 `runtimes/`）并由 `DotRack.Sdk` 自动打包与静态扫描校验。

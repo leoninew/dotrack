@@ -1,8 +1,8 @@
 # DotRack 架构设计
 
-状态：**已确认架构基线（M1、M2、M3 已实现并通过双目标验收；M4 仍为计划中能力）**
+状态：**已实现并通过 M1–M4 全量双目标验收（`net8.0;net10.0`）**
 
-关联文档：[范围边界与演进路线图](roadmap.md) · [前代原型复盘](background-audit.md) · [仓库开发约定](../AGENTS.md)
+关联文档：[README](../README.md) · [插件开发手册](plugin-development.md) · [私有源与运维指南](private-sources-and-ops.md) · [范围边界与演进路线图](roadmap.md) · [前代原型复盘](background-audit.md) · [仓库开发约定](../AGENTS.md)
 
 ## 1. 架构目标与核心约束
 
@@ -60,23 +60,27 @@ dotrack/
 │   ├── roadmap.md
 │   ├── background-audit.md
 │   ├── architecture.md               # 本文档
+│   ├── plugin-development.md         # 插件开发、调试与打包手册
+│   ├── private-sources-and-ops.md    # 私有源、凭据、配置与运维手册
 │   ├── intent/                       # SpecFlow 意图记录
 │   ├── plan/                         # SpecFlow 计划记录
 │   ├── task/                         # SpecFlow 子任务记录
 │   └── verification/                 # SpecFlow 验证记录
 ├── src/
 │   ├── DotRack.Abstractions/         # Commands/, Output/, Plugins/, Host/
-│   ├── DotRack.Core/                 # Commands/, Parsing/, Execution/, Output/, Configuration/, Hosting/
+│   ├── DotRack.Core/                 # Commands/, Parsing/, Execution/, Output/, Configuration/, Completion/, Hosting/
 │   ├── DotRack.Sdk/                  # build/DotRack.Sdk.{props,targets}, Tasks/
-│   ├── DotRack.Plugins/              # Manifest/, Registry/, Loading/, Sources/, NuGet/, Diagnostics/, Commands/
-│   └── DotRack.Host/                 # Program.cs (ToolCommandName=dotrack)
+│   ├── DotRack.Plugins/              # Manifest/, Registry/, Loading/, Installation/, Sources/, NuGet/, Diagnostics/, Scaffolding/, Commands/
+│   └── DotRack.Host/                 # Program.cs, DotRackApplication.cs (ToolCommandName=dotrack)
 ├── tests/
 │   ├── DotRack.Abstractions.Tests/   # 契约纯度反射断言与类型边界测试
-│   ├── DotRack.Core.Tests/           # 命令引擎、参数绑定、冲突检测、校验、流隔离与配置单测
-│   ├── DotRack.Plugins.Tests/        # Manifest、注册表、ALC 隔离、降级与 NuGet 私有源集成测试
-│   ├── DotRack.Host.Tests/           # 双目标真实子进程 E2E 测试
-│   └── TestPlugins/                  # M2+ 测试用假插件（不随发行包发布）
-└── samples/                          # M4 最小插件与白标宿主示例
+│   ├── DotRack.Core.Tests/           # 命令引擎、参数绑定、冲突检测、校验、流隔离、配置脱敏与补全单测
+│   ├── DotRack.Plugins.Tests/        # Manifest、注册表、ALC 隔离、降级、NuGet 私有源、脚手架与诊断测试
+│   ├── DotRack.Host.Tests/           # 双目标真实子进程 E2E 与 samples/ 端到端测试
+│   └── TestPlugins/                  # 测试用假插件（不入 DotRack.sln，不随发行包发布）
+├── samples/                          # 最小插件（MinimalPlugin）与自定义白标宿主（WhiteLabelHost）示例
+├── scripts/                          # 统一打包脚本（pack-release.sh）与全新环境闭环验证脚本（verify-e2e.sh）
+└── .github/workflows/                # 跨平台（Linux/Windows/macOS）双目标 CI 流水线
 ```
 
 ## 3. 命令引擎与底层解析库封装
@@ -90,7 +94,7 @@ dotrack/
 | 官方定位与维护 | 微软官方 GA（与 .NET 10 同步稳定，也是 `dotnet` CLI 底座） | 社区个人轻量维护 |
 | 流隔离与可测试性 | `InvocationConfiguration.Output`/`Error` 原生接受 `TextWriter`，零 `Console` 耦合 | 需自行封装 `IConsole` 适配 |
 | 取消与中断 | `ProcessTerminationTimeout` 原生桥接 `SIGINT`/`SIGTERM` 至 `CancellationToken` | 需手工桥接信号与退出码 |
-| Shell 自动补全 | 内置 `ParseResult.GetCompletions()` 与 `SuggestDirective`，天然铺路 M4 | 无内置补全协议 |
+| Shell 自动补全 | 内置 `ParseResult.GetCompletions()`（已于 `DotRack.Core/Completion/` 封装为 `completion`/`__complete`） | 无内置补全协议 |
 | 契约隔离成本 | 低阶原语（`Command`/`Option<T>`/`Argument<T>`/`SetAction`）纯粹克制 | 特性绑定强耦合自身类型，隔离后优势丧失 |
 
 ### 3.2 契约零泄露与行为校正
@@ -204,7 +208,7 @@ args ─► Stage 0（启动早解析）
         └── runtimes/...
 ```
 
-### 5.2 `DotRack.Sdk` 自动化机制（计划于 M2 实现）
+### 5.2 `DotRack.Sdk` 自动化机制（已实现）
 
 插件项目仅需引用 `DotRack.Sdk`，无需手写 `.nuspec` 或复制 MSBuild 打包脚本：
 
@@ -262,12 +266,12 @@ args ─► Stage 0（启动早解析）
   - 运行在 `net8.0` 的宿主：仅选用 `targets["net8.0"]`（若包仅含 `net10.0` 则拒绝激活并明确提示需要 `.NET 10` 运行时）。
 - **完整性校验**：`checksum.filesHash` 为所有载荷文件按规范相对路径（正斜线、Ordinal 升序）逐文件计算 SHA-256 后二次摘要；安装期强制校验 Manifest 的 `id`/`version` 与 `.nuspec` 一致。
 
-### 5.4 注册表与原子安装事务（计划于 M2/M3 实现）
+### 5.4 注册表与原子安装事务（已实现）
 
 - 目录布局：`<DataDir>/plugins.json`（插件注册表）、`<DataDir>/command-index.json`（顶层命令索引缓存）、`<DataDir>/plugins/<id>/<version>/`（版本化隔离解压目录）。
 - 原子事务流程：下载/读取 `.nupkg` 至临时目录 → 解压至 staging 目录 → 校验 `.nuspec` / Manifest / `hostApiVersion` / SHA-256 / 顶层命令名冲突（禁止覆盖内置命令或与已有启用插件重名）→ 原子移动至目标版本目录并先写临时文件再原子替换 `plugins.json` 与 `command-index.json`；任意步骤失败自动清理 staging 目录并保持原版本不变。
 
-## 6. 原生 NuGet 源管理与跨平台凭据策略（计划于 M3 实现）
+## 6. 原生 NuGet 源管理与跨平台凭据策略（已实现）
 
 ### 6.1 源配置边界
 
@@ -320,11 +324,11 @@ args ─► Stage 0（启动早解析）
 4. **Environment Variables**：`DOTRACK_*`（`__` 映射嵌套层级，如 `DOTRACK_OUTPUT__FORMAT=json`）。
 5. **CLI Global Options**：本次调用的显式全局选项（如 `--output json`、`--verbose`）。
 
-内置 `config` 子命令：`get <key>`、`set <key> <value>`（支持批量 `k=v` 或键值对）、`unset <key>`、`list`（支持 `--show-source`、`--output text|json`、`--format env`）、`reset`、`path`。敏感项默认掩码脱敏按路线图排期至 M4。
+内置 `config` 子命令：`get <key>`、`set <key> <value>`（支持批量 `k=v` 或键值对）、`unset <key>`、`list`（支持 `--show-source`、`--output text|json`、`--format table|env`）、`reset`、`path`。`config get` 与 `config list` 已对敏感键（`token`/`password`/`passwd`/`secret`/`apikey`/`connectionstring`/`privatekey`/`credential` 与独立词段 `pat`）默认输出固定掩码 `********`，并提供 `--reveal` 明文查看开关。
 
 ## 8. 工程基线与验证策略
 
-- **已知前置修复项**：仓库初始化时的 `global.json` 指定了 `"version": "10.0.0"`，会被 `.NET` CLI 判定为无效（SDK feature band 必须从 `100` 起）。M1 第一步需修正为 `"10.0.100"`。
+- **`global.json` 基线**：已固定 `"version": "10.0.100"` 配合 `"rollForward": "latestFeature"`，保证 `.NET 10` SDK 构建 `net8.0;net10.0` 双目标。
 - **中央包版本与严格编译**：`Directory.Packages.props` 统一锁定全部依赖版本（启用 `CentralPackageTransitivePinningEnabled=true`）；`Directory.Build.props` 强制 `Nullable=enable`、`TreatWarningsAsErrors=true`、`EnforceCodeStyleInBuild=true`、`EnableNETAnalyzers=true`。
 - **双目标质量门禁**：每次里程碑验证均需执行以下命令且在 `net8.0` 与 `net10.0` 下 0 Warning 全绿：
 

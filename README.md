@@ -1,31 +1,102 @@
 # DotRack
 
-基于现代 .NET（支持 .NET 8 LTS 与 .NET 10 LTS）构建的模块化、插件化 CLI 平台底座。
+基于现代 .NET（双 LTS：`net8.0` 与 `net10.0`）的模块化、插件化 CLI 平台底座。
 
-DotRack 提供统一的命令行宿主、声明式命令开发 SDK、原生 NuGet（含公有与私有源）插件分发与隔离加载运行时，以及分层配置与诊断能力；本身不包含具体业务插件，专注于为内部工程效能工具与第三方命令行插件提供稳定、可扩展的承载基座。
+DotRack 提供统一的命令行宿主（`dotrack` 全局工具及可嵌入白标底座）、声明式命令开发与打包 SDK、基于 `NuGet.Protocol` 的公有/私有源分发体系、`AssemblyLoadContext` 依赖隔离按需懒加载运行时、多 Profile 分层配置、Shell 自动补全与 `doctor` 全链路诊断。本仓库仅承载平台底座、`tests/` 契约假插件与 `samples/` 最小示例，不包含任何具体业务插件。
 
-## 文档索引
+## 5 包架构一览
 
-- [架构设计](docs/architecture.md)
-- [范围边界与演进路线图](docs/roadmap.md)
-- [前代原型复盘（devcloud-cli / pomelo-cli）](docs/background-audit.md)
-- [仓库开发约定](AGENTS.md)
-
-## 规划中的仓库结构
-
-- `src/`：核心契约与打包 SDK、命令引擎、原生 NuGet 插件运行时与宿主应用
-- `tests/`：单元测试、集成测试与端到端插件契约测试（测试用假插件不随发行包发布）
-- `samples/`：供参考与验证的最小插件与自定义白标宿主示例
-- `docs/`：架构设计、范围边界与演进路线图、SpecFlow 变更记录
+| NuGet 包 | 定位 | 依赖关系 | 目标框架 |
+| --- | --- | --- | --- |
+| `DotRack.Abstractions` | 极简稳定公共契约（命令、输出、插件、宿主元数据；零解析库与零 NuGet 依赖） | 仅 `Microsoft.Extensions.{DI,Configuration,Logging}.Abstractions` (`8.0.x`) | `net8.0;net10.0` |
+| `DotRack.Core` | 命令引擎（内封 `System.CommandLine` 2.0）、5 层多 Profile 配置、脱敏、Shell 补全与 `DotRackHostBuilder` | `DotRack.Abstractions` | `net8.0;net10.0` |
+| `DotRack.Plugins` | Manifest Schema v1、原生 ALC 懒加载运行时、`NuGet.Protocol` 私有源客户端、跨平台凭据、脚手架与 `doctor` | `DotRack.Abstractions`（严禁反向依赖 `Core`/`Host`/`Sdk`） | `net8.0;net10.0` |
+| `DotRack.Sdk` | 插件自动打包 MSBuild `.props`/`.targets` 与 `MetadataLoadContext` 只读静态扫描 Task | `DotRack.Abstractions`（不污染插件运行输出） | `net8.0;net10.0` |
+| `DotRack.Host` | 官方 `dotrack` `dotnet tool` 极薄入口与 `Ctrl+C`/`SIGINT` → `130` 信号桥接 | `DotRack.Core` + `DotRack.Plugins` | `net8.0;net10.0` |
 
 ## 环境要求
 
-- 构建环境：.NET 10 SDK（见 `global.json`，用于构建 `net8.0;net10.0` 多目标）
-- 运行目标：.NET 8 LTS / .NET 10 LTS
+- **构建环境**：.NET 10 SDK（`10.0.100+`，见 `global.json`）
+- **运行目标**：.NET 8 LTS (`net8.0`) 或 .NET 10 LTS (`net10.0`)
 
-## 当前状态
+## 5 分钟快速上手（端到端闭环）
 
-- **M1（已完成并验收通过）**：双目标（`net8.0;net10.0`）5 项目与 4 测试项目解决方案、`DotRack.Abstractions` 纯契约、`DotRack.Core` 命令引擎（内封 `System.CommandLine` 2.0）、跨平台 `IHostPaths` 与 5 层多 Profile 分层配置、内置 `version`/`config` 命令、`DotRack.Host` 极薄工具入口（`--no-plugin` 早解析与信号→`130` 退出码）。
-- **M2（已完成并验收通过）**：`dotrack-plugin.json` Schema v1 与校验、`DotRack.Sdk` 自动 MSBuild 打包与 `MetadataLoadContext` 只读静态扫描 Task、原生 `PluginLoadContext`（5 白名单 + `AssemblyDependencyResolver`）按需懒加载与 `degraded` 故障隔离、离线 `.nupkg` 原子安装回滚与内置 `plugin` 管理命令家族（`install`/`link`/`unlink`/`list`/`info`/`enable`/`disable`/`uninstall`）。
-- **M3（已完成并验收通过）**：私有 NuGet 源管理（`<ConfigDir>/sources.json`、`source` 6 命令）、5 级跨平台凭据体系（DPAPI/Keyring/POSIX `0600` 告警/opt-in `nuget.config` `%ENV%` 展开与 Basic/PAT/API Key/Bearer 认证）、原生 `NuGet.Protocol` 远程与本地目录源插件安装/升级/回滚/卸载清理，以及零 ALC 加载的 `dotrack doctor` 全链路系统自检（372/372 双目标全绿、5 主包零警告，详见 `docs/verification/20261216-dotrack-platform.md`）。
-- **M4（计划中）**：Shell 自动补全、插件脚手架、配置敏感项脱敏、`samples/` 最小插件与自定义白标宿主示例、活文档与打包发布基线。
+以下命令可在隔离的 `DOTRACK_HOME` 下完成“打包安装宿主 → 脚手架创建插件 → 打包推送至本地目录源 → 安装运行 → `doctor` 诊断”全链路：
+
+```bash
+# 1. 构建并打包 5 个核心 NuGet 包到本地目录
+bash scripts/pack-release.sh --output ./artifacts/feed
+
+# 2. 在独立目录安装 dotrack CLI 工具
+dotnet tool install DotRack.Host \
+  --tool-path ./artifacts/tools \
+  --add-source ./artifacts/feed \
+  --version 0.1.0
+
+export PATH="$(pwd)/artifacts/tools:$PATH"
+export DOTRACK_HOME="$(pwd)/artifacts/home"
+
+# 3. 脚手架创建双目标插件项目
+dotrack plugin init Acme.HelloPlugin \
+  --dir ./artifacts/Acme.HelloPlugin \
+  --command hello-demo \
+  --sdk-version 0.1.0
+
+# 4. 打包新插件至本地目录源（通过本地 feed 解析 DotRack.Sdk）
+dotnet pack ./artifacts/Acme.HelloPlugin/Acme.HelloPlugin.csproj \
+  -c Release \
+  -o ./artifacts/plugin-feed \
+  -p:RestoreAdditionalProjectSources="$(pwd)/artifacts/feed"
+
+# 5. 注册本地目录源（离线演练可先禁用 nuget.org）并按 Package ID 安装
+dotrack source disable nuget.org
+dotrack source add local-plugins ./artifacts/plugin-feed
+dotrack plugin install Acme.HelloPlugin --source local-plugins
+
+# 6. 执行插件命令（text 与纯净 json 输出）并运行全链路自检
+dotrack hello-demo DotRack
+dotrack hello-demo DotRack --output json
+dotrack doctor --skip-network --output json
+```
+
+也可直接运行自动化脚本一键复现上述闭环：
+
+```bash
+bash scripts/verify-e2e.sh
+```
+
+## 内置命令速查
+
+所有内置管理命令均受 `--no-plugin` 保护（即使业务插件全部跳过或受损仍可排障卸载），并统一支持全局选项 `--output <text|json>`、`--output-format <text|json>`、`--profile <name>`、`--verbose`、`--no-plugin` 与标准退出码（`0` 成功、`1` 运行错误、`2` 用法/校验错误、`130` 取消中断）：
+
+| 命令组 | 子命令 | 说明 |
+| --- | --- | --- |
+| `version` / `--version` | — | 输出宿主应用名、命令名、版本、运行时框架、`hostApiVersion` 与 OS/架构 |
+| `config` | `get` / `set` / `unset` / `list` / `reset` / `path` | 5 层多 Profile 配置管理；支持 `--show-source`、`--base`、`--format table\|env`、敏感键默认掩码与 `--reveal` |
+| `source` | `add` / `remove` / `list` / `enable` / `disable` | 管理 `<ConfigDir>/sources.json`（公有/私有 NuGet V3/V2 与本地目录源）及零明文凭据引用 |
+| `plugin` | `init` / `install` / `upgrade` / `link` / `unlink` / `list` / `info` / `enable` / `disable` / `uninstall` | 脚手架、本地/远程原子安装与升级回滚、本地开发直连与状态管理 |
+| `doctor` | — | 零 ALC 加载全链路诊断（路径/`0600` 权限、配置、源连通、插件 SHA-256、命令索引、降级汇总），支持 `--skip-network`、`--strict`、`--timeout`、`--nuget-config` |
+| `completion` | `<powershell\|bash\|zsh>` | 生成对应 Shell 自动补全脚本（动态补全内置命令与已安装插件顶层命令，零 ALC 加载） |
+
+## 仓库目录与导航
+
+- `src/`：5 个核心项目源码（`DotRack.Abstractions`、`DotRack.Core`、`DotRack.Plugins`、`DotRack.Sdk`、`DotRack.Host`）
+- `tests/`：4 套双目标测试项目与 `tests/TestPlugins/` 契约假插件（假插件不纳入 `DotRack.sln`，绝不随主包发布）
+- `samples/`：
+  - [samples/MinimalPlugin](samples/MinimalPlugin/README.md)：最小双目标插件示例（DI、配置、`text|json` 与 `DotRack.Sdk` 自动打包）
+  - [samples/WhiteLabelHost](samples/WhiteLabelHost/README.md)：自定义品牌白标宿主示例（`AcmeCli` / `acme` / `ACME_`）
+- `scripts/`：
+  - `scripts/pack-release.sh`：双目标构建、测试与 5 主包发布打包脚本（输出 SHA-256 摘要）
+  - `scripts/verify-e2e.sh`：全新隔离环境 5 分钟端到端闭环验证脚本
+- 文档索引：
+  - [插件开发手册](docs/plugin-development.md)
+  - [私有源、配置与运维指南](docs/private-sources-and-ops.md)
+  - [架构设计](docs/architecture.md)
+  - [范围边界与演进路线图](docs/roadmap.md)
+  - [前代原型复盘（devcloud-cli / pomelo-cli）](docs/background-audit.md)
+  - [仓库开发约定](AGENTS.md)
+
+## 当前状态与范围边界
+
+- **已实现（M1–M4 全部交付并通过双目标验收）**：5 包分层架构、`DotRack.Core` 命令引擎与 5 层配置脱敏、`DotRack.Sdk` 自动打包与静态扫描、`DotRack.Plugins` 隔离运行时与 `NuGet.Protocol` 私有源全生命周期、`doctor` 全链路自检、PowerShell/Bash/Zsh 自动补全、`plugin init` 脚手架、`samples/` 双目标示例及打包/CI 基线。
+- **明确非目标（Non-Goals）**：本仓库不包含任何业务插件，不构建 Web 插件市场或服务端控制面，不做跨语言进程外插件协议、后台静默自更新或 OS 级进程沙箱。

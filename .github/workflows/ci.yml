@@ -1,0 +1,61 @@
+name: DotRack CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-pack-e2e:
+    name: Build, Test, Pack & E2E (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup .NET 10 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify SDK versions
+        shell: bash
+        run: dotnet --info
+
+      - name: Build solution (Release, net8.0 + net10.0)
+        shell: bash
+        run: dotnet build DotRack.sln -c Release
+
+      - name: Test solution (Release, net8.0 + net10.0)
+        shell: bash
+        run: dotnet test DotRack.sln -c Release --no-build
+
+      - name: Pack 5 core NuGet packages
+        shell: bash
+        run: bash scripts/pack-release.sh --skip-tests --output ./artifacts/release
+
+      - name: Run fresh-environment 5-minute E2E verification
+        shell: bash
+        run: bash scripts/verify-e2e.sh
+
+      - name: Upload packed NuGet artifacts (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotrack-nupkgs
+          path: artifacts/release/*.nupkg
+          if-no-files-found: error
