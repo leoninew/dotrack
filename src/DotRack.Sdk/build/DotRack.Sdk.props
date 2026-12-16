@@ -1,0 +1,6 @@
+<Project>
+  <!-- DotRack.Sdk M1 MSBuild props placeholder (expanded in M2 with automatic plugin packaging and manifest generation). -->
+  <PropertyGroup>
+    <DotRackSdkImported>true</DotRackSdkImported>
+  </PropertyGroup>
+</Project>

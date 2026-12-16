@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <Description>Isolated plugin runtime, registry, and native NuGet plugin lifecycle for DotRack.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DotRack.Abstractions\DotRack.Abstractions.csproj" />
+  </ItemGroup>
+</Project>
