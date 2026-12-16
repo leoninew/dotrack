@@ -1,15 +1,15 @@
 # Verification / 验证：dotrack-platform
 
-最后修改时间: 2026-12-16 11:36:00
+最后修改时间: 2026-12-16 12:24:00
 
 ## Review status / 审查状态
 
-Accepted（M1、M2 基线已验收；M3–M4 待后续补充）
+Accepted（M1–M3 基线已验收；M4 待后续补充）
 
 ## Scope and integration / 范围与集成
 
-- **当前验证阶段**：**里程碑 M1（契约、命令引擎与宿主骨架）与 M2（打包 SDK、原生 ALC 隔离按需加载与本地插件生命周期）整体验收**（覆盖意图 `docs/intent/20261216-dotrack-platform.md` 验收编号 `A01`–`A08`；M3–M4 对应 `A09`–`A13` 尚未进入实施）。
-- **基线与变更范围**：代码工作区 `<workspace>/dotrack`（分支 `develop`；M1 已提交至 `cf70d63`、`d73e0d5`，M2 全部改动暂保留在工作区待用户授权后提交）。
+- **当前验证阶段**：**里程碑 M1（契约、命令引擎与宿主骨架）、M2（打包 SDK、原生 ALC 隔离按需加载与本地插件生命周期）与 M3（私有 NuGet 源、原生 `NuGet.Protocol` 生命周期与 `doctor` 诊断）整体验收**（覆盖意图 `docs/intent/20261216-dotrack-platform.md` 验收编号 `A01`–`A11`；M4 对应 `A12`–`A13` 尚未进入实施）。
+- **基线与变更范围**：代码工作区 `<workspace>/dotrack`（分支 `develop`；M1 已提交至 `cf70d63`、`d73e0d5`，M2 已提交至 `e1408bb`、`17ff67a`，M3 全部改动暂保留在工作区待用户授权后提交）。
 - **子任务交付与集成核对（M1）**：
   - `T01`（频道 `#3`，分配 `A01-01`，执行者 `开发`）：修正 `global.json`（`10.0.0` → `10.0.100`），建立双目标 5 核心项目 + 4 测试项目骨架并纳入 `DotRack.sln`，完成 `DotRack.Abstractions` 18 份纯契约与 57 项双目标契约纯度测试 → **已审查 diff 并独立复测接受（`done`）**。
   - `T02`（频道 `#5`，分配 `A02-01`，执行者 `开发`）：完成 `DotRack.Core` 命令引擎与 `System.CommandLine` `2.0.16` 内部封装；主责审查后顺手修平 2 处边界（`Stage0ArgumentParser` 缺值不吞后续已知宿主开关 `--no-plugin`/`--help`、`--version --help` 优先帮助并补回归用例） → **已审查 diff 并独立复测接受（`done`）**。
@@ -19,6 +19,10 @@ Accepted（M1、M2 基线已验收；M3–M4 待后续补充）
   - `T05`（频道 `#9`，分配 `A05-01`，执行者 `开发`）：实现 `dotrack-plugin.json` Schema v1 模型/SHA-256 校验与 TFM 选择、`DotRack.Sdk` 自动 MSBuild 打包与 `MetadataLoadContext` 只读静态扫描 Task、6 个测试假插件（含 `Refit` + `Newtonsoft.Json`，隔离于 `tests/TestPlugins/` 不进 `DotRack.sln`）；主责审查后将 `AssembleDotRackPackageTask` 校验和计算边界收敛为严格限定 `dotrack/**` 载荷文件 → **已审查 diff 并独立复测接受（`done`）**。
   - `T06`（频道 `#10`，分配 `A06-01`，执行者 `开发`）：实现 `plugins.json` 注册表、版本化安装目录、`command-index.json` 索引缓存、`PluginLoadContext`（5 共享白名单 + `AssemblyDependencyResolver`）、`IsolatedPluginRuntime` 按需懒加载与 `degraded` 故障隔离，并修平可执行父命令带子命令解析边界（`ExecutableCommandMarkerAction`）；主责审查后为 `CorePluginBuilder` 补强暂存提交事务语义（`deferCommit` + `Commit()`），确保插件 `Configure` 途中抛错不留半成品注册 → **已审查 diff 并独立复测接受（`done`）**。
   - `T07`（频道 `#11`，分配 `A07-01`，执行者 `开发`）：引入 `NuGet.Packaging` `7.9.1`（零 `NU1903`），实现 `LocalPluginManager` 离线 `.nupkg` 原子安装（Zip Slip 防御、staging 预检、跨卷安全切换与失败回滚）、9 个内置 `plugin` 命令（在 `--no-plugin` 下始终可用）及双目标不联网真实子进程 E2E → **已审查 diff 并独立复测接受（`done`）**。
+- **子任务交付与集成核对（M3）**：
+  - `T08`（频道 `#12`，分配 `A08-01`，执行者 `开发`）：锁定 `NuGet.Configuration`/`NuGet.Protocol` `7.9.1` 与 `System.Security.Cryptography.ProtectedData` `8.0.0`，实现 `<ConfigDir>/sources.json`（自动初始化 `nuget.org`、零明文持久化）、5 级跨平台凭据解析链（`--password-stdin`/`--password-env` > `<PREFIX>SOURCE_*`/NuGet env > `secretRef: env:` > `ICredentialStore` DPAPI/Keyring/`0600` 告警 > opt-in `nuget.config` `%ENV%` 展开）、Basic/PAT/API Key/Bearer 认证工厂与无条件挂接的 `source` 6 命令；主责审查补强 DPAPI 解密异常归类、`DotRackApplication` 注入环境变量透传与 `source add` 相对本地路径绝对化 → **已审查 diff 并独立复测接受（`done`）**。
+  - `T09`（频道 `#13`，分配 `A09-01`，执行者 `开发`）：基于 `NuGet.Protocol` 实现 `NuGetPluginClient` 与 `RemotePluginManager`（支持 `--source` / 全部启用源 / opt-in `--nuget-config`、SemVer2 稳定与 `--prerelease` / `--version` / `--no-cache`、`401`/`403` 零密钥泄露诊断）、统一 `plugin install`、新增 `plugin upgrade [<id>] [--all]`、增强 `plugin uninstall` 清理历史版本目录与孤儿下载缓存，以及本地目录源与零外网依赖的真实 loopback HTTP NuGet V3 私有源集成测试；主责审查补强 `DownloadPackageAsync` 包 ID/版本路径段安全校验 → **已审查 diff 并独立复测接受（`done`）**。
+  - `T10`（频道 `#14`，分配 `A10-01`，执行者 `开发`）：实现 `DotRackHostBuilder` 对 `doctor` 的坏配置降级放行与零插件 Hook 跳过、5 类零业务插件 ALC 诊断检查器（环境与 `0600` 权限、配置与 Profile JSON、源连通性与 `401`/超时/零密钥泄露、插件 Manifest/TFM/SHA-256/`degraded` 汇总、命令索引一致性与冲突）、内置 `doctor` 命令（`--skip-network`/`--strict`/`--timeout`/`--nuget-config`/`--output text|json`，退出码 `0`/`1`/`2`/`130`）及双目标真实子进程 E2E；主责审查补强 `config.json` 合法指定非默认 `activeProfile` 但对应 Profile 文件损坏时的回退读取与回归测试 → **已审查 diff 并独立复测接受（`done`）**。
 
 ## Acceptance results / 验收结果
 
@@ -32,7 +36,9 @@ Accepted（M1、M2 基线已验收；M3–M4 待后续补充）
 | A06 | M2 | **通过** | `DotRack.Plugins.Tests`（`Manifest`/`Sdk`）真实 `dotnet pack` 打包 `Basic`/`RefitAndConflict`/`Net8Only`/`Net10Only`/`IncompatibleApi` 假插件，断言 `PackageType=DotRackPlugin`、零 `NU5100`/`NU5128`、零 5 白名单 DLL、`.deps.json` 与 `Refit.dll` 完整打入 `dotrack/<tfm>/`、SHA-256 完整一致及 `DOTRACK001`–`DOTRACK004` 负向编译期拦截。 |
 | A07 | M2 | **通过** | `DotRack.Plugins.Tests`（`Registry`/`Loading`）验证 `--help`/`version`/`config` 零加载、单插件按需激活、`Refit` + `Newtonsoft.Json` 隔离于 `PluginLoadContext` 而 `DotRack.Abstractions` 与宿主严格共享同实例、`net10.0` 回退 `net8.0` 与 `net8.0` 拦截 `Net10Only` 提示 `.NET 10`、`IncompatibleApi`/`BrokenInit`/篡改/损坏 Manifest 4 类故障降级隔离且 `CorePluginBuilder` 事务回滚不残留半成品注册；`PluginRuntimeBoundaryTests` 持续锁定 `DotRack.Plugins` 零反向引用 `Core`/`Host`/`Sdk`/`System.CommandLine`。 |
 | A08 | M2 | **通过** | `LocalPluginManagerTests` 与 `DotRack.Host.Tests`（10/10 × 2）双目标真实 `dotnet DotRack.Host.dll` 子进程不联网 E2E 覆盖离线 `.nupkg` 原子安装/重装无 staging 残留、篡改回滚不损已装版本、`link`/`unlink` 保留本地目录、`list`/`info`/`disable`/`enable`、`--no-plugin`/`DOTRACK_NO_PLUGIN=1` 下 `plugin list`/`uninstall` 排障、`IncompatibleApi` 拒绝与 `--force`、`BrokenInit` 降级与安全卸载，以及 `Net8Only`/`Net10Only` 跨 TFM 行为。 |
-| A09–A11 | M3 | 未验证 | 计划于 M3（`T08`–`T10`）实施。 |
+| A09 | M3 | **通过** | `DotRack.Plugins.Tests`（`Sources` 18×2）覆盖 `sources.json` 自动初始化 `nuget.org` 与零明文拒绝、5 级跨平台凭据优先级、Windows DPAPI 往返、Mock Keyring 无头指引、POSIX `0600` 过宽 `stderr` 告警、`nuget.config` 默认关闭与 `%ENV%` 展开、Basic/PAT/API Key/Bearer HTTP 认证头与默认非交互 `ICredentialService` 保护，以及 `--no-plugin` 下 `source` 6 命令零明文输出。 |
+| A10 | M3 | **通过** | `DotRack.Plugins.Tests`（`NuGet` 8×2）覆盖本地目录源与真实 loopback HTTP NuGet V3 私有源：Basic/PAT、API Key、Bearer 认证真实 HTTP 安装升级、`401`/`403` 精准诊断且零明文/Base64 泄露、SemVer2 稳定/`--prerelease`/`--version`/`--no-cache`、`plugin upgrade` 单插件与 `--all`（跳过 `Linked`）、篡改版 `2.0.0` SHA-256 拦截并完整回滚保留 `1.0.0`，以及 `plugin uninstall` 清理历史版本目录与孤儿缓存。 |
+| A11 | M3 | **通过** | `DotRack.Plugins.Tests`（`Diagnostics` 4×2）与 `DotRack.Host.Tests`（`Doctor` 4×2 真实子进程 E2E）验证 `dotrack doctor` 零 `PluginLoadContext` 加载，检出健康环境（`0`）、POSIX `0600` 过宽 `Warn`（常规 `0` / `--strict` 返 `1`）、损坏 `config.json` 与损坏激活 Profile 仍输出干净 JSON 并返 `1`、篡改插件 SHA-256、漂移 `command-index.json`、不可达/`401` loopback 源（含短超时与 `--skip-network` 跳过）、`degraded` 插件及修复指引，非法 `--timeout` 返 `2`。 |
 | A12–A13 | M4 | 未验证 | 计划于 M4（`T11`–`T12`）实施。 |
 
 ## Check results / 检查结果
@@ -42,22 +48,22 @@ Accepted（M1、M2 基线已验收；M3–M4 待后续补充）
 | 命令或检查 | 实际结果 |
 | --- | --- |
 | `dotnet build DotRack.sln -c Release` | 退出码 `0`；`Build succeeded. 0 Warning(s), 0 Error(s)`（9 项目 × `net8.0`/`net10.0`） |
-| `dotnet test DotRack.sln -c Release --no-build` | 退出码 `0`；全绿 304/304（`Abstractions` 57×2、`Core` 60×2、`Plugins` 25×2、`Host` 10×2） |
+| `dotnet test DotRack.sln -c Release --no-build` | 退出码 `0`；全绿 372/372（`Abstractions` 57×2、`Core` 60×2、`Plugins` 55×2、`Host` 14×2） |
 | `dotnet build DotRack.sln -c Debug` | 退出码 `0`；`Build succeeded. 0 Warning(s), 0 Error(s)` |
-| `dotnet test DotRack.sln -c Debug --no-build` | 退出码 `0`；全绿 304/304（`Abstractions` 57×2、`Core` 60×2、`Plugins` 25×2、`Host` 10×2） |
+| `dotnet test DotRack.sln -c Debug --no-build` | 退出码 `0`；全绿 372/372（`Abstractions` 57×2、`Core` 60×2、`Plugins` 55×2、`Host` 14×2） |
 | `dotnet pack DotRack.sln -c Release --no-build -o <temp>` | 退出码 `0`；0 Warning，仅产出 5 个主包 `DotRack.{Abstractions,Core,Plugins,Sdk,Host}.0.1.0.nupkg`（无假插件混入，临时目录已清理） |
 | `git diff --check` | 退出码 `0`；无空白字符错误；`tests/TestPlugins/` 零 `bin`/`obj` 残留 |
-| `src/**/*.cs` 静态检索 `GetEntryAssembly`/`Process.Start`/`BuildServiceProvider` | 0 处代码违例（`BuildServiceProvider` 仅于 `DotRackHostBuilder` 构建宿主单次调用与 1 处接口文档注释） |
+| `src/**/*.cs` 静态检索 `GetEntryAssembly`/`Process.Start` | 0 处代码违例；`PluginRuntimeBoundaryTests` 持续锁定 `DotRack.Plugins` 零反向依赖 `Core`/`Host`/`Sdk`/`System.CommandLine` |
 
 ## Risks and conclusion / 风险与结论
 
-- **M1 & M2 验收结论**：`A01`–`A08` 全部通过，M2 达到可提交与进入 M3 的质量基线。
+- **M1–M3 验收结论**：`A01`–`A11` 全部通过，M3 达到可提交与进入收官里程碑 M4 的质量基线。
 - **已知局限与后续项**：
-  - 本机为 Windows 环境，Linux/macOS 路径与 POSIX 信号分支通过可注入平台抽象和隔离信号桥接单测验证，跨 OS 实机行为计划于 M4 CI（Linux/macOS runner）实跑复核。
+  - 本机为 Windows 环境，macOS Keychain / Linux Secret Service 通过可注入 `ISystemKeyring` 与 `IFilePermissionProvider` 抽象单测验证，跨 OS 实机行为计划于 M4 CI（Linux/macOS runner）实跑复核。
   - `dotnet pack` 提示缺包级 `README.md`（信息提示而非警告，不影响 0 Warning 门禁），计划于 M4（`T12`）统一补充包级 README。
-  - 当前 M2 工作区改动尚未提交 Git（保留供用户确认）；建议分 2 个提交：
-    - `feat(m2): implement plugin manifest, DotRack.Sdk packaging, ALC lazy runtime, and local plugin CLI`
-    - `docs: record M2 verification and sync status`
+  - 当前 M3 工作区改动尚未提交 Git（保留供用户确认）；建议分 2 个提交：
+    - `feat(m3): implement private NuGet sources, cross-platform credentials, NuGet.Protocol lifecycle, and doctor diagnostics`
+    - `docs: record M3 verification and sync status`
 - **待用户决策**：
-  1. 是否授权将当前 M2 工作区改动分批提交至本地 `develop`（不推送远端）；
-  2. 是否授权启动 **M3（`T08`–`T10`：私有 NuGet 源与跨平台凭据、原生 `NuGet.Protocol` 远程安装/升级/BaGet E2E、`dotrack doctor` 诊断）** 并继续由 `开发` 成员推进。
+  1. 是否授权将当前 M3 工作区改动分批提交至本地 `develop`（不推送远端）；
+  2. 是否授权启动收官阶段 **M4（`T11`–`T12`：Shell 自动补全、插件脚手架、配置敏感项脱敏、`samples/` 最小插件与白标宿主示例、活文档与打包发布基线及全新环境 5 分钟闭环验证）** 并继续由 `开发` 成员推进。

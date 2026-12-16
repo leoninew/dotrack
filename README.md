@@ -26,5 +26,6 @@ DotRack 提供统一的命令行宿主、声明式命令开发 SDK、原生 NuGe
 ## 当前状态
 
 - **M1（已完成并验收通过）**：双目标（`net8.0;net10.0`）5 项目与 4 测试项目解决方案、`DotRack.Abstractions` 纯契约、`DotRack.Core` 命令引擎（内封 `System.CommandLine` 2.0）、跨平台 `IHostPaths` 与 5 层多 Profile 分层配置、内置 `version`/`config` 命令、`DotRack.Host` 极薄工具入口（`--no-plugin` 早解析与信号→`130` 退出码）。
-- **M2（已完成并验收通过）**：`dotrack-plugin.json` Schema v1 与校验、`DotRack.Sdk` 自动 MSBuild 打包与 `MetadataLoadContext` 只读静态扫描 Task、原生 `PluginLoadContext`（5 白名单 + `AssemblyDependencyResolver`）按需懒加载与 `degraded` 故障隔离、离线 `.nupkg` 原子安装回滚与内置 `plugin` 管理命令家族（`install`/`link`/`unlink`/`list`/`info`/`enable`/`disable`/`uninstall`，在 `--no-plugin` 下始终可用）及双目标全套测试与 5 主包零警告打包验证（详见 `docs/verification/20261216-dotrack-platform.md`）。
-- **M3–M4（计划中）**：私有 NuGet 源与跨平台凭据管理、原生 `NuGet.Protocol` 远程安装/升级与 `doctor` 诊断、Shell 补全/脚手架/敏感配置脱敏、`samples/` 示例与发布基线。
+- **M2（已完成并验收通过）**：`dotrack-plugin.json` Schema v1 与校验、`DotRack.Sdk` 自动 MSBuild 打包与 `MetadataLoadContext` 只读静态扫描 Task、原生 `PluginLoadContext`（5 白名单 + `AssemblyDependencyResolver`）按需懒加载与 `degraded` 故障隔离、离线 `.nupkg` 原子安装回滚与内置 `plugin` 管理命令家族（`install`/`link`/`unlink`/`list`/`info`/`enable`/`disable`/`uninstall`）。
+- **M3（已完成并验收通过）**：私有 NuGet 源管理（`<ConfigDir>/sources.json`、`source` 6 命令）、5 级跨平台凭据体系（DPAPI/Keyring/POSIX `0600` 告警/opt-in `nuget.config` `%ENV%` 展开与 Basic/PAT/API Key/Bearer 认证）、原生 `NuGet.Protocol` 远程与本地目录源插件安装/升级/回滚/卸载清理，以及零 ALC 加载的 `dotrack doctor` 全链路系统自检（372/372 双目标全绿、5 主包零警告，详见 `docs/verification/20261216-dotrack-platform.md`）。
+- **M4（计划中）**：Shell 自动补全、插件脚手架、配置敏感项脱敏、`samples/` 最小插件与自定义白标宿主示例、活文档与打包发布基线。
