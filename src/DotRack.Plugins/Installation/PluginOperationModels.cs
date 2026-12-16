@@ -60,4 +60,6 @@ public sealed record PluginInfoResult(
 public sealed record PluginUninstallResult(
     PluginRegistryEntry RemovedEntry,
     bool DeletedInstallDirectory,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    int CleanedHistoricalDirectories = 0,
+    int CleanedCacheFiles = 0);

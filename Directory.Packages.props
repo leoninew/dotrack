@@ -14,8 +14,11 @@
     <!-- Command engine internal parser (encapsulated in DotRack.Core) -->
     <PackageVersion Include="System.CommandLine" Version="2.0.16" />
 
-    <!-- Native NuGet packaging reader (encapsulated in DotRack.Plugins) -->
+    <!-- Native NuGet client libraries & DPAPI (encapsulated in DotRack.Plugins) -->
+    <PackageVersion Include="NuGet.Configuration" Version="7.9.1" />
     <PackageVersion Include="NuGet.Packaging" Version="7.9.1" />
+    <PackageVersion Include="NuGet.Protocol" Version="7.9.1" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
 
     <!-- Extensions implementations (used by host/configuration and tests) -->
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="8.0.0" />

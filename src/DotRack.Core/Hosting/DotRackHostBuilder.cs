@@ -236,6 +236,9 @@ public sealed class DotRackHostBuilder
             explicitHomeDirectory: _explicitHomeDirectory);
 
         // 5-layer configuration merge.
+        // For `doctor`, tolerate corrupt config.json / profile JSON by falling back to Defaults + Env + CLI
+        // so `doctor` can still emit structured text|json diagnostics and return exit code 1.
+        var isDoctorCommand = string.Equals(stage0.FirstCommandToken, "doctor", StringComparison.OrdinalIgnoreCase);
         LayeredConfigurationSnapshot configSnapshot;
         try
         {
@@ -253,8 +256,18 @@ public sealed class DotRackHostBuilder
         }
         catch (ConfigurationFileException ex)
         {
-            _standardError.WriteLine($"Error [{metadata.CommandName}]: {ex.Message}");
-            return ExitCodes.RuntimeError;
+            if (!isDoctorCommand)
+            {
+                _standardError.WriteLine($"Error [{metadata.CommandName}]: {ex.Message}");
+                return ExitCodes.RuntimeError;
+            }
+
+            configSnapshot = BuildDoctorFallbackConfigurationSnapshot(
+                paths,
+                stage0,
+                metadata.EnvironmentVariablePrefix,
+                _defaultConfig,
+                envMap);
         }
 
         var defaultFormat = OutputFormat.Text;
@@ -308,8 +321,9 @@ public sealed class DotRackHostBuilder
             configureCommands(commands);
         }
 
-        // Plugin bootstrap hooks: completely skipped when Stage 0 detects --no-plugin / <PREFIX>NO_PLUGIN=1|true.
-        if (!stage0.NoPlugin && _pluginHooks.Count > 0)
+        // Plugin bootstrap hooks: completely skipped when Stage 0 detects --no-plugin / <PREFIX>NO_PLUGIN=1|true,
+        // or when running `doctor` (read-only diagnostics must never activate plugin ALCs or fail on corrupt indexes).
+        if (!stage0.NoPlugin && !isDoctorCommand && _pluginHooks.Count > 0)
         {
             var bootstrapContext = new PluginBootstrapContext(
                 stage0,
@@ -349,6 +363,144 @@ public sealed class DotRackHostBuilder
         };
 
         return await engine.InvokeAsync(args, invocationOptions, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static LayeredConfigurationSnapshot BuildDoctorFallbackConfigurationSnapshot(
+        ResolvedHostPaths paths,
+        Stage0ParseResult stage0,
+        string environmentVariablePrefix,
+        IReadOnlyDictionary<string, string> defaults,
+        IDictionary<string, string?> envMap)
+    {
+        var prefix = environmentVariablePrefix.EndsWith('_')
+            ? environmentVariablePrefix
+            : $"{environmentVariablePrefix}_";
+
+        var entries = new Dictionary<string, ConfigEntry>(StringComparer.OrdinalIgnoreCase);
+
+        static void Set(Dictionary<string, ConfigEntry> map, string key, string value, string source)
+            => map[key] = new ConfigEntry(key, value, source);
+
+        Set(entries, LayeredConfigurationLoader.OutputFormatKey, "text", "Default");
+        Set(entries, LayeredConfigurationLoader.ActiveProfileKey, LayeredConfigurationLoader.DefaultProfileName, "Default");
+
+        foreach (var (rawKey, value) in defaults)
+        {
+            var normalized = ConfigKeyNormalizer.NormalizeKey(rawKey);
+            Set(entries, normalized, value, "Default");
+        }
+
+        // Apply environment variables (<PREFIX>*, mapping "__" to ":")
+        foreach (var kvp in envMap
+            .Where(kvp =>
+                kvp.Value is not null &&
+                kvp.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                kvp.Key.Length > prefix.Length)
+            .OrderBy(static kvp => kvp.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var suffix = kvp.Key[prefix.Length..];
+            if (string.IsNullOrWhiteSpace(suffix))
+            {
+                continue;
+            }
+
+            if (string.Equals(suffix, "HOME", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(suffix, "NO_PLUGIN", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(suffix, "PROFILE", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(suffix, "OUTPUT", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(suffix, "OUTPUT_FORMAT", StringComparison.OrdinalIgnoreCase))
+            {
+                Set(entries, LayeredConfigurationLoader.OutputFormatKey, kvp.Value!, $"Environment:{kvp.Key}");
+                continue;
+            }
+
+            if (string.Equals(suffix, "VERBOSE", StringComparison.OrdinalIgnoreCase))
+            {
+                Set(entries, LayeredConfigurationLoader.VerboseKey, kvp.Value!, $"Environment:{kvp.Key}");
+                continue;
+            }
+
+            var mappedKey = suffix.Replace("__", ":", StringComparison.Ordinal);
+            if (!string.IsNullOrWhiteSpace(mappedKey))
+            {
+                Set(entries, mappedKey, kvp.Value!, $"Environment:{kvp.Key}");
+            }
+        }
+
+        var activeProfile = LayeredConfigurationLoader.DefaultProfileName;
+        var activeProfileSource = "Default";
+        var profileEnvName = $"{prefix}PROFILE";
+        var matchedProfileEnv = envMap.FirstOrDefault(kvp =>
+            string.Equals(kvp.Key, profileEnvName, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(kvp.Value));
+
+        if (!string.IsNullOrWhiteSpace(stage0.Profile) && stage0.HasCliProfile)
+        {
+            activeProfile = stage0.Profile.Trim();
+            activeProfileSource = "CommandLine";
+        }
+        else if (!string.IsNullOrWhiteSpace(matchedProfileEnv.Value))
+        {
+            activeProfile = matchedProfileEnv.Value.Trim();
+            activeProfileSource = $"Environment:{matchedProfileEnv.Key}";
+        }
+        else if (TryReadBaseActiveProfile(paths, out var baseActiveProfile))
+        {
+            activeProfile = baseActiveProfile;
+            activeProfileSource = "BaseConfig";
+        }
+
+        Set(entries, LayeredConfigurationLoader.ActiveProfileKey, activeProfile, activeProfileSource);
+
+        if (stage0.HasCliOutputFormat && stage0.OutputFormat.HasValue)
+        {
+            var formatValue = stage0.OutputFormat.Value == OutputFormat.Json ? "json" : "text";
+            Set(entries, LayeredConfigurationLoader.OutputFormatKey, formatValue, "CommandLine");
+        }
+
+        if (stage0.HasCliVerbose)
+        {
+            Set(entries, LayeredConfigurationLoader.VerboseKey, stage0.IsVerbose ? "true" : "false", "CommandLine");
+        }
+
+        var configurationRoot = new ConfigurationBuilder()
+            .AddInMemoryCollection(entries.Values.Select(static e => new KeyValuePair<string, string?>(e.Key, e.Value)))
+            .Build();
+
+        return new LayeredConfigurationSnapshot(
+            activeProfile,
+            activeProfileSource,
+            entries,
+            configurationRoot);
+    }
+
+    private static bool TryReadBaseActiveProfile(ResolvedHostPaths paths, out string activeProfile)
+    {
+        try
+        {
+            var basePath = Path.Combine(paths.ConfigDirectory, "config.json");
+            if (File.Exists(basePath))
+            {
+                var baseEntries = JsonConfigFileStore.LoadFlattened(basePath);
+                if (baseEntries.TryGetValue(LayeredConfigurationLoader.ActiveProfileKey, out var value) &&
+                    !string.IsNullOrWhiteSpace(value))
+                {
+                    activeProfile = value.Trim();
+                    return true;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ConfigurationFileException or IOException or UnauthorizedAccessException)
+        {
+            // Base config itself is unreadable/corrupt; ConfigurationDoctorCheck will report it.
+        }
+
+        activeProfile = string.Empty;
+        return false;
     }
 
     private static void RegisterBuiltInCommands(CommandRegistry commands)

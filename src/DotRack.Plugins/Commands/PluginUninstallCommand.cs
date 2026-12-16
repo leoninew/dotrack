@@ -36,6 +36,8 @@ public sealed class PluginUninstallCommand(LocalPluginManager manager) : Command
                     result.RemovedEntry.InstallKind,
                     Uninstalled = true,
                     result.DeletedInstallDirectory,
+                    result.CleanedHistoricalDirectories,
+                    result.CleanedCacheFiles,
                 });
                 return Task.FromResult(ExitCodes.Success);
             }

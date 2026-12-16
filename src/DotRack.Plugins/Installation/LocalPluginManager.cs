@@ -462,15 +462,50 @@ public sealed class LocalPluginManager
         _registryStore.RemovePlugin(paths, entry.Id);
 
         var deletedDirectory = false;
-        if (entry.InstallKind == PluginInstallKind.Installed &&
-            !string.IsNullOrWhiteSpace(entry.InstallPath) &&
-            Directory.Exists(entry.InstallPath))
+        var cleanedHistoricalDirs = 0;
+        if (entry.InstallKind == PluginInstallKind.Installed)
         {
-            if (TryDeleteDirectoryWithRetries(entry.InstallPath))
+            if (!string.IsNullOrWhiteSpace(entry.InstallPath) &&
+                Directory.Exists(entry.InstallPath))
             {
-                deletedDirectory = true;
+                if (TryDeleteDirectoryWithRetries(entry.InstallPath))
+                {
+                    deletedDirectory = true;
+                }
+                else
+                {
+                    warnings.Add($"Plugin '{entry.Id}' was removed from the registry, but directory '{entry.InstallPath}' could not be deleted because files are in use.");
+                }
+            }
 
-                // Prune empty <PluginsDirectory>/<id> directory when no other versions remain.
+            // Clean any leftover historical version subdirectories under <PluginsDirectory>/<id>/ and remove the empty parent directory.
+            var pluginFamilyDir = TryGetPluginFamilyDirectory(paths, entry.Id);
+            if (!string.IsNullOrEmpty(pluginFamilyDir) && Directory.Exists(pluginFamilyDir))
+            {
+                foreach (var remainingSubDir in Directory.EnumerateDirectories(pluginFamilyDir))
+                {
+                    if (TryDeleteDirectoryWithRetries(remainingSubDir))
+                    {
+                        cleanedHistoricalDirs++;
+                    }
+                    else
+                    {
+                        warnings.Add($"Leftover historical plugin directory '{remainingSubDir}' could not be deleted because files are in use.");
+                    }
+                }
+
+                foreach (var remainingFile in Directory.EnumerateFiles(pluginFamilyDir))
+                {
+                    TryDeleteFileWithRetries(remainingFile);
+                }
+
+                if (!Directory.EnumerateFileSystemEntries(pluginFamilyDir).Any())
+                {
+                    TryDeleteDirectoryWithRetries(pluginFamilyDir);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(entry.InstallPath))
+            {
                 var parentDir = Path.GetDirectoryName(entry.InstallPath);
                 if (!string.IsNullOrEmpty(parentDir) &&
                     Directory.Exists(parentDir) &&
@@ -479,13 +514,17 @@ public sealed class LocalPluginManager
                     TryDeleteDirectoryWithRetries(parentDir);
                 }
             }
-            else
-            {
-                warnings.Add($"Plugin '{entry.Id}' was removed from the registry, but directory '{entry.InstallPath}' could not be deleted because files are in use.");
-            }
         }
 
-        return new PluginUninstallResult(entry, deletedDirectory, warnings);
+        // Clean orphan download cache artifacts matching <CacheDir>/downloads/<id>.*
+        var cleanedCacheFiles = CleanOrphanDownloadCache(paths, entry.Id);
+
+        return new PluginUninstallResult(
+            entry,
+            deletedDirectory,
+            warnings,
+            cleanedHistoricalDirs,
+            cleanedCacheFiles);
     }
 
     private static void ValidateManifestAndApiCompatibility(
@@ -649,6 +688,77 @@ public sealed class LocalPluginManager
         }
 
         return !Directory.Exists(path);
+    }
+
+    private static string? TryGetPluginFamilyDirectory(IHostPaths paths, string pluginId)
+    {
+        try
+        {
+            var safeId = PluginDirectoryLayout.ValidatePathSegment(pluginId, "pluginId");
+            var root = Path.GetFullPath(paths.PluginsDirectory);
+            var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar)
+                ? root
+                : root + Path.DirectorySeparatorChar;
+            var candidate = Path.GetFullPath(Path.Combine(root, safeId));
+            return candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)
+                ? candidate
+                : null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static int CleanOrphanDownloadCache(IHostPaths paths, string pluginId)
+    {
+        var downloadsDir = Path.Combine(paths.CacheDirectory, "downloads");
+        if (!Directory.Exists(downloadsDir))
+        {
+            return 0;
+        }
+
+        var prefix = $"{pluginId.Trim()}.";
+        var cleaned = 0;
+        foreach (var file in Directory.EnumerateFiles(downloadsDir))
+        {
+            var fileName = Path.GetFileName(file);
+            if (fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                TryDeleteFileWithRetries(file))
+            {
+                cleaned++;
+            }
+        }
+
+        return cleaned;
+    }
+
+    private static bool TryDeleteFileWithRetries(string path, int maxAttempts = 3)
+    {
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            if (!File.Exists(path))
+            {
+                return true;
+            }
+
+            try
+            {
+                File.Delete(path);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == maxAttempts)
+                {
+                    return false;
+                }
+
+                Thread.Sleep(30 * attempt);
+            }
+        }
+
+        return !File.Exists(path);
     }
 
     private static PluginRegistryEntry FindEntryOrThrow(PluginRegistryDocument registry, string pluginId)
