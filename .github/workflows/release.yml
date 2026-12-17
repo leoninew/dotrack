@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'SemVer package version to build and verify (e.g. 0.0.1)'
+        description: 'SemVer package version to build and verify (e.g. 0.0.2)'
         required: true
         type: string
       publish_nuget:
-        description: 'Push packed packages to NuGet.org'
+        description: 'Push 5 core NuGet packages to NuGet.org'
         required: false
         default: false
         type: boolean
@@ -25,9 +25,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Verify, Pack & Publish NuGet
+  nuget-release:
+    name: Verify, Pack & Publish NuGet (5 Core Packages)
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
 
     steps:
       - name: Checkout repository
@@ -94,7 +99,7 @@ jobs:
         shell: bash
         run: dotnet --info
 
-      - name: Build, test, and pack release packages
+      - name: Build, test, and pack 5 core NuGet packages
         shell: bash
         run: bash scripts/pack-release.sh --version "${{ steps.meta.outputs.version }}" --output ./artifacts/release
 
@@ -110,7 +115,7 @@ jobs:
             -p:DotRackSdkVersion="${{ steps.meta.outputs.version }}" \
             -p:RestoreAdditionalProjectSources="$(pwd)/artifacts/release"
 
-      - name: Generate SHA256SUMS.txt
+      - name: Generate NuGet SHA256SUMS.txt
         shell: bash
         run: |
           set -euo pipefail
@@ -120,10 +125,10 @@ jobs:
             cat SHA256SUMS.txt
           )
 
-      - name: Upload release artifacts
+      - name: Archive NuGet release artifacts (Actions only, never GitHub Release)
         uses: actions/upload-artifact@v4
         with:
-          name: dotrack-release-${{ steps.meta.outputs.version }}
+          name: dotrack-nuget-release-${{ steps.meta.outputs.version }}
           path: artifacts/release/*
           if-no-files-found: error
 
@@ -134,7 +139,7 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
-      - name: Push packages to NuGet.org
+      - name: Push 5 core packages to NuGet.org
         if: steps.meta.outputs.should_publish == 'true'
         shell: bash
         env:
@@ -167,32 +172,141 @@ jobs:
               --skip-duplicate
           done
 
-      - name: Create GitHub Release
-        if: steps.meta.outputs.should_release == 'true'
+  build-host-binaries:
+    name: Build Self-Contained Host (${{ matrix.rid }})
+    needs: nuget-release
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid:
+          - linux-x64
+          - linux-arm64
+          - win-x64
+          - win-arm64
+          - osx-arm64
+          - osx-x64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish self-contained single-file dotrack (${{ matrix.rid }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/publish-host-binaries.sh \
+            --version "${{ needs.nuget-release.outputs.version }}" \
+            --rid "${{ matrix.rid }}" \
+            --output "./artifacts/host-${{ matrix.rid }}"
+
+      - name: Smoke test linux-x64 self-contained binary
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_SMOKE="$(mktemp -d)"
+          trap 'rm -rf "${TMP_SMOKE}"' EXIT
+          tar -xzf "./artifacts/host-linux-x64/dotrack-${{ needs.nuget-release.outputs.version }}-linux-x64.tar.gz" -C "${TMP_SMOKE}"
+          DOTNET_ROOT="" "${TMP_SMOKE}/dotrack" --version
+
+      - name: Upload single-file host archive (${{ matrix.rid }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotrack-host-binary-${{ matrix.rid }}
+          path: |
+            artifacts/host-${{ matrix.rid }}/dotrack-${{ needs.nuget-release.outputs.version }}-${{ matrix.rid }}.tar.gz
+            artifacts/host-${{ matrix.rid }}/dotrack-${{ needs.nuget-release.outputs.version }}-${{ matrix.rid }}.zip
+          if-no-files-found: error
+
+  github-release:
+    name: Assemble Host Checksums & Create GitHub Release
+    needs: [nuget-release, build-host-binaries]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all 6 self-contained host archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dotrack-host-binary-*
+          path: ./artifacts/host-dist
+          merge-multiple: true
+
+      - name: Generate unified checksums.txt
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.nuget-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          EXPECTED=(
+            "dotrack-${RELEASE_VERSION}-linux-x64.tar.gz"
+            "dotrack-${RELEASE_VERSION}-linux-arm64.tar.gz"
+            "dotrack-${RELEASE_VERSION}-win-x64.zip"
+            "dotrack-${RELEASE_VERSION}-win-arm64.zip"
+            "dotrack-${RELEASE_VERSION}-osx-arm64.tar.gz"
+            "dotrack-${RELEASE_VERSION}-osx-x64.tar.gz"
+          )
+
+          (
+            cd ./artifacts/host-dist
+            : > checksums.txt
+            for asset in "${EXPECTED[@]}"; do
+              if [[ ! -f "${asset}" ]]; then
+                echo "Error: missing expected host archive '${asset}'." >&2
+                ls -la >&2
+                exit 1
+              fi
+              sha256sum "${asset}" | awk '{gsub(/^\*/, "", $2); printf "%s  %s\n", tolower($1), $2}' >> checksums.txt
+            done
+            cat checksums.txt
+            sha256sum -c checksums.txt
+          )
+
+      - name: Archive consolidated host binaries and checksums.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotrack-host-binaries-${{ needs.nuget-release.outputs.version }}
+          path: ./artifacts/host-dist/*
+          if-no-files-found: error
+
+      - name: Create GitHub Release (6 self-contained host archives + checksums.txt only)
+        if: needs.nuget-release.outputs.should_release == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
-          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          TAG_NAME: ${{ needs.nuget-release.outputs.tag_name }}
+          RELEASE_VERSION: ${{ needs.nuget-release.outputs.version }}
+          IS_PRERELEASE: ${{ needs.nuget-release.outputs.is_prerelease }}
         run: |
           set -euo pipefail
+          ASSETS=(
+            "./artifacts/host-dist/dotrack-${RELEASE_VERSION}-linux-x64.tar.gz"
+            "./artifacts/host-dist/dotrack-${RELEASE_VERSION}-linux-arm64.tar.gz"
+            "./artifacts/host-dist/dotrack-${RELEASE_VERSION}-win-x64.zip"
+            "./artifacts/host-dist/dotrack-${RELEASE_VERSION}-win-arm64.zip"
+            "./artifacts/host-dist/dotrack-${RELEASE_VERSION}-osx-arm64.tar.gz"
+            "./artifacts/host-dist/dotrack-${RELEASE_VERSION}-osx-x64.tar.gz"
+            "./artifacts/host-dist/checksums.txt"
+          )
+
           EXTRA_ARGS=()
           if [[ "${IS_PRERELEASE}" == "true" ]]; then
             EXTRA_ARGS+=("--prerelease")
           fi
 
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
-            echo "==> GitHub Release ${TAG_NAME} already exists; uploading assets with --clobber..."
-            gh release upload "${TAG_NAME}" \
-              artifacts/release/*.nupkg \
-              artifacts/release/*.snupkg \
-              artifacts/release/SHA256SUMS.txt \
-              --clobber
+            echo "==> GitHub Release ${TAG_NAME} already exists; uploading self-contained host archives with --clobber..."
+            gh release upload "${TAG_NAME}" "${ASSETS[@]}" --clobber
           else
-            gh release create "${TAG_NAME}" \
-              artifacts/release/*.nupkg \
-              artifacts/release/*.snupkg \
-              artifacts/release/SHA256SUMS.txt \
+            gh release create "${TAG_NAME}" "${ASSETS[@]}" \
               --title "DotRack ${TAG_NAME}" \
               --generate-notes \
               ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}

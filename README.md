@@ -4,6 +4,43 @@
 
 DotRack 提供统一的命令行宿主（`dotrack` 全局工具及可嵌入白标底座）、声明式命令开发与打包 SDK、基于 `NuGet.Protocol` 的公有/私有源分发体系、`AssemblyLoadContext` 依赖隔离按需懒加载运行时、多 Profile 分层配置、Shell 自动补全与 `doctor` 全链路诊断。本仓库仅承载平台底座、`tests/` 契约假插件与 `samples/` 最小示例，不包含任何具体业务插件。
 
+## 一行安装 `dotrack`（免装 `.NET SDK`）
+
+无需预装 `.NET SDK` 或 `dotnet tool`，直接安装自包含单文件 `dotrack` 宿主（内含完整 BCL 运行时，支持动态加载外部 NuGet 插件，默认强校验 GitHub Release `checksums.txt` SHA-256）：
+
+**Linux / macOS（POSIX `sh`）：**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh
+dotrack plugin install dotrack-mirror-plugin
+```
+
+也可在安装时顺带安装插件或指定版本/目录：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | \
+  sh -s -- --with dotrack-mirror-plugin
+```
+
+**Windows（PowerShell 5.1+ / pwsh 7+）：**
+
+```powershell
+irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
+dotrack plugin install dotrack-mirror-plugin
+```
+
+通过 `irm ... | iex` 管道执行时，可通过环境变量指定版本、目录或顺带安装插件（下载脚本本地执行亦支持 `-Version` / `-InstallDir` / `-With` 参数）：
+
+```powershell
+$env:DOTRACK_WITH = 'dotrack-mirror-plugin'
+irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
+```
+
+> 开发者可选方式：若本机已安装 .NET 8/10 SDK，亦可通过 NuGet.org 全局工具安装：
+> ```bash
+> dotnet tool install -g DotRack.Host
+> ```
+
 ## 5 包架构一览
 
 | NuGet 包 | 定位 | 依赖关系 | 目标框架 |
@@ -85,6 +122,8 @@ bash scripts/verify-e2e.sh
   - [samples/MinimalPlugin](samples/MinimalPlugin/README.md)：最小双目标插件示例（DI、配置、`text|json` 与 `DotRack.Sdk` 自动打包）
   - [samples/WhiteLabelHost](samples/WhiteLabelHost/README.md)：自定义品牌白标宿主示例（`AcmeCli` / `acme` / `ACME_`）
 - `scripts/`：
+  - `scripts/publish-host-binaries.sh`：6 平台（`linux/win/osx` × `x64/arm64`）自包含单文件宿主发布打包与 `checksums.txt` 生成脚本
+  - `scripts/install.sh` / `scripts/install.ps1`：Linux/macOS 与 Windows 一行安装脚本（强校验 SHA-256、支持 `--with`/`-With` 顺带安装插件）
   - `scripts/pack-release.sh`：双目标构建、测试与 5 主包发布打包脚本（输出 SHA-256 摘要）
   - `scripts/verify-e2e.sh`：全新隔离环境 5 分钟端到端闭环验证脚本
 - 文档索引：
