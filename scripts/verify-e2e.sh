@@ -154,8 +154,8 @@ PACK_OUT="$(dotnet pack "${PLUGIN_PROJ_NATIVE}/Acme.QuickStartPlugin.csproj" \
   --configfile "${NUGET_CONFIG_NATIVE}" \
   -nr:false 2>&1)"
 echo "${PACK_OUT}"
-if grep -Eq 'NU5100|NU5128' <<< "${PACK_OUT}"; then
-  echo "Error: unexpected NuGet warning (NU5100/NU5128) during plugin pack." >&2
+if grep -Eqi 'NU5100|NU5128|missing a readme' <<< "${PACK_OUT}"; then
+  echo "Error: unexpected NuGet warning/readme notice during plugin pack." >&2
   exit 1
 fi
 

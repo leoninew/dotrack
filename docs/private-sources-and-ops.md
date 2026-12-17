@@ -150,8 +150,8 @@ eval "$(dotrack completion zsh)"
 `dotrack doctor` 全程不加载任何业务插件 ALC，并在 `config.json` 或 `command-index.json` 损坏时仍可正常输出结构化 `text`/`json` 诊断报告：
 
 ```bash
-# 完整诊断（含 HTTP 源短超时探活，默认 5 秒）
-dotrack doctor --timeout 5
+# 完整诊断（含 HTTP 源探活，默认 15 秒）
+dotrack doctor --timeout 15
 
 # 离线/CI 环境跳过网络源探活，并输出 JSON
 dotrack doctor --skip-network --output json

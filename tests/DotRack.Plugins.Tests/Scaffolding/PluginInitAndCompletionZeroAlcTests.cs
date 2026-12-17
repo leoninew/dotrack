@@ -103,9 +103,14 @@ public sealed class PluginInitAndCompletionZeroAlcTests(SdkLocalFeedFixture sdkF
             ["pack", csprojPath, "-c", "Release", "-o", packOutDir, "--configfile", nugetConfigPath, "-m:1", "-nr:false"],
             projectDir);
         Assert.True(packRes.ExitCode == 0, $"Scaffolded plugin pack failed:\n{packRes.CombinedOutput}");
+        Assert.DoesNotContain("missing a readme", packRes.CombinedOutput, StringComparison.OrdinalIgnoreCase);
 
         var packedNupkg = Path.Combine(packOutDir, "Acme.DemoPlugin.0.1.0.nupkg");
         Assert.True(File.Exists(packedNupkg), $"Expected '{packedNupkg}' to exist.");
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(packedNupkg))
+        {
+            Assert.NotNull(archive.GetEntry("README.md"));
+        }
 
         // 3. Install & run the scaffolded plugin command through IsolatedPluginRuntime
         var registryStore = new PluginRegistryStore();

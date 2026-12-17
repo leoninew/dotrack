@@ -249,11 +249,16 @@ public sealed partial class PluginScaffolder
                 <PackageId>{{projectName}}</PackageId>
                 <Version>0.1.0</Version>
                 <Description>DotRack plugin '{{projectName}}'.</Description>
+                <PackageReadmeFile>README.md</PackageReadmeFile>
                 <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
               </PropertyGroup>
 
               <ItemGroup>
                 <PackageReference Include="DotRack.Sdk" Version="{{sdkVersion}}" />
+              </ItemGroup>
+
+              <ItemGroup>
+                <None Include="README.md" Pack="true" PackagePath="\" />
               </ItemGroup>
             </Project>
             """;

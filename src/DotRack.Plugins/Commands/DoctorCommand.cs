@@ -21,8 +21,8 @@ public sealed class DoctorCommand(
     [Option("--strict", Description = "Treat warnings as errors (return exit code 1 when any check warns).")]
     public bool Strict { get; set; }
 
-    /// <summary>Gets or sets the per-source network probe timeout in seconds (must be &gt;= 1, default: 5).</summary>
-    [Option("--timeout", Description = "Network probe timeout in seconds (must be >= 1, default: 5).")]
+    /// <summary>Gets or sets the per-source network probe timeout in seconds (must be &gt;= 1, default: 15).</summary>
+    [Option("--timeout", Description = "Network probe timeout in seconds (must be >= 1, default: 15).")]
     public int TimeoutSeconds { get; set; } = DoctorRunOptions.DefaultTimeoutSeconds;
 
     /// <summary>Gets or sets an optional opt-in <c>nuget.config</c> file path.</summary>

@@ -83,6 +83,10 @@ public sealed class DoctorDiagnosticsTests(SdkLocalFeedFixture sdkFixture)
             Assert.True(doc.RootElement.GetProperty("strict").GetBoolean());
         }
 
+        // Default timeout is generous enough for cold public NuGet probes (15s)
+        Assert.Equal(15, DoctorRunOptions.DefaultTimeoutSeconds);
+        Assert.Equal(15, new DoctorRunOptions().TimeoutSeconds);
+
         // Invalid --timeout returns ExitCodes.UsageError (2)
         var badTimeout = await RunDoctorHostAsync(homeDir, ["doctor", "--timeout", "0"], permProvider);
         Assert.Equal(ExitCodes.UsageError, badTimeout.ExitCode);

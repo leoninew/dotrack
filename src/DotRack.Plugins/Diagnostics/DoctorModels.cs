@@ -37,7 +37,7 @@ public sealed record DoctorCheckResult(
 public sealed class DoctorRunOptions
 {
     /// <summary>Default HTTP probe timeout in seconds.</summary>
-    public const int DefaultTimeoutSeconds = 5;
+    public const int DefaultTimeoutSeconds = 15;
 
     /// <summary>Gets or sets a value indicating whether HTTP(S) source connectivity probes are skipped.</summary>
     public bool SkipNetwork { get; init; }

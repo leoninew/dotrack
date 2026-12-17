@@ -31,10 +31,16 @@ dotrack plugin init Acme.EchoPlugin \
     <PackageId>Acme.EchoPlugin</PackageId>
     <Version>0.1.0</Version>
     <Description>DotRack plugin 'Acme.EchoPlugin'.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="DotRack.Sdk" Version="0.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>
 ```
