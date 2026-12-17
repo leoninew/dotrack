@@ -1,12 +1,13 @@
 using DotRack.Abstractions.Host;
 using DotRack.Abstractions.Output;
+using DotRack.Abstractions.Security;
 using Microsoft.Extensions.Configuration;
 
 namespace DotRack.Abstractions.Commands;
 
 /// <summary>
-/// Provides runtime execution context, services, configuration, output channels, and parsed option state
-/// for an executing DotRack command.
+/// Provides runtime execution context, services, configuration, output channels, standard streams,
+/// secret storage, and parsed option state for an executing DotRack command.
 /// </summary>
 public interface ICommandContext
 {
@@ -19,6 +20,16 @@ public interface ICommandContext
     /// Gets the output writer separating business results (<c>stdout</c>) from diagnostics (<c>stderr</c>).
     /// </summary>
     IOutputWriter Output { get; }
+
+    /// <summary>
+    /// Gets the injectable standard input and raw binary standard streams for this invocation.
+    /// </summary>
+    ICommandStreams Streams { get; }
+
+    /// <summary>
+    /// Gets the scope-isolated cross-platform secret store available to commands and plugins.
+    /// </summary>
+    ISecretStore Secrets { get; }
 
     /// <summary>
     /// Gets the final dependency injection service provider built for this invocation.

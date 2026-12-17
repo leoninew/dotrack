@@ -39,6 +39,6 @@ public sealed record HostMetadata : IHostMetadata
             return plusIndex > 0 ? informational[..plusIndex] : informational;
         }
 
-        return assembly.GetName().Version?.ToString(3) ?? "0.0.1";
+        return assembly.GetName().Version?.ToString(3) ?? "0.0.2";
     }
 }

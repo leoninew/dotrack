@@ -2,6 +2,7 @@ using System.Text.Json;
 using DotRack.Abstractions.Commands;
 using DotRack.Abstractions.Host;
 using DotRack.Abstractions.Output;
+using DotRack.Abstractions.Security;
 using Microsoft.Extensions.Configuration;
 
 namespace DotRack.Core.Execution;
@@ -40,6 +41,17 @@ public sealed class CommandInvocationOptions
     /// Gets or sets the standard error writer reserved for diagnostics, warnings, and errors.
     /// </summary>
     public TextWriter StandardError { get; init; } = Console.Error;
+
+    /// <summary>
+    /// Gets or sets an optional injectable <see cref="ICommandStreams"/> instance providing
+    /// <c>stdin</c> and raw binary <c>stdin</c>/<c>stdout</c>/<c>stderr</c> streams.
+    /// </summary>
+    public ICommandStreams? Streams { get; init; }
+
+    /// <summary>
+    /// Gets or sets an optional injectable <see cref="ISecretStore"/> instance for scoped secret persistence.
+    /// </summary>
+    public ISecretStore? Secrets { get; init; }
 
     /// <summary>
     /// Gets or sets an optional environment variable resolver for test isolation.

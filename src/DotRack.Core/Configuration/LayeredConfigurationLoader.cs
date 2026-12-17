@@ -22,6 +22,9 @@ public static class LayeredConfigurationLoader
     /// <summary>Canonical key for verbose diagnostic setting.</summary>
     public const string VerboseKey = "verbose";
 
+    /// <summary>Canonical key for minimum stderr logging level (<c>Trace</c>..<c>None</c>).</summary>
+    public const string LoggingLevelKey = "logging:level";
+
     /// <summary>
     /// Loads and merges all 5 configuration layers with per-key provenance tracking.
     /// </summary>

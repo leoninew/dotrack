@@ -198,13 +198,238 @@ public sealed class PluginLifecycleE2ETests(HostPluginPackageFixture fixture) : 
 #endif
     }
 
+    [Fact]
+    public async Task IsolatedPlugin_RawBinaryStreams_PassThroughStdinToStdoutAndStderrLosslessly()
+    {
+        Directory.CreateDirectory(_tempHome);
+
+        var installBasic = await RunHostAsync(["plugin", "install", fixture.BasicNupkgPath]);
+        Assert.True(installBasic.ExitCode == ExitCodes.Success, installBasic.Stderr);
+
+        // Includes NUL bytes (\0), high-bit non-UTF-8 sequences (0x80, 0xC0, 0xFE, 0xFF), and raw CR/LF bytes.
+        byte[] rawInput = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xC0, 0xC1, 0xFE, 0xFF, 0x0D, 0x0A, 0x00, 0x42, 0x99, 0xFF];
+        byte[] expectedStderr = [0xFA, 0x00, 0xFE, 0xFF, .. rawInput];
+
+        var pipeRes = await RunHostRawAsync(
+            ["hello", "pipe", "--also-stderr", "--require-redirected"],
+            stdinBytes: rawInput);
+
+        Assert.Equal(ExitCodes.Success, pipeRes.ExitCode);
+        Assert.Equal(rawInput, pipeRes.StdoutBytes);
+        Assert.Equal(expectedStderr, pipeRes.StderrBytes);
+    }
+
+    [Fact]
+    public async Task IsolatedPlugin_DoubleDashPassthrough_ForwardsReservedHostFlagsVerbatim()
+    {
+        Directory.CreateDirectory(_tempHome);
+
+        var installBasic = await RunHostAsync(["plugin", "install", fixture.BasicNupkgPath]);
+        Assert.True(installBasic.ExitCode == ExitCodes.Success, installBasic.Stderr);
+
+        string[] forwarded =
+        [
+            "--help",
+            "-h",
+            "--version",
+            "--output",
+            "yaml",
+            "--profile",
+            "remote-prof",
+            "--verbose",
+            "--no-plugin",
+            "--",
+            "nested",
+        ];
+
+        var args = new List<string> { "hello", "forward", "--output", "json", "-t", "env-a", "--" };
+        args.AddRange(forwarded);
+
+        var res = await RunHostAsync(args);
+        Assert.True(res.ExitCode == ExitCodes.Success, $"forward failed:\n{res.Stderr}\n{res.Stdout}");
+        Assert.Empty(res.Stderr);
+
+        using var doc = JsonDocument.Parse(res.Stdout);
+        Assert.Equal("env-a", doc.RootElement.GetProperty("target").GetString());
+        Assert.Equal("Json", doc.RootElement.GetProperty("format").GetString());
+        Assert.Equal("default", doc.RootElement.GetProperty("activeProfile").GetString());
+        Assert.False(doc.RootElement.GetProperty("isVerbose").GetBoolean());
+
+        var tokens = doc.RootElement.GetProperty("tokens")
+            .EnumerateArray()
+            .Select(static e => e.GetString()!)
+            .ToArray();
+        Assert.Equal(forwarded, tokens);
+    }
+
+    [Fact]
+    public async Task IsolatedPlugin_LoggingLevelAndCustomExitCodes_PropagateCleanly()
+    {
+        Directory.CreateDirectory(_tempHome);
+
+        var installBasic = await RunHostAsync(["plugin", "install", fixture.BasicNupkgPath]);
+        Assert.True(installBasic.ExitCode == ExitCodes.Success, installBasic.Stderr);
+
+        // 1. Default level (Warning) suppresses Information while stdout stays clean JSON.
+        var defaultLogRes = await RunHostAsync(["hello", "log-exit", "--output", "json"]);
+        Assert.Equal(ExitCodes.Success, defaultLogRes.ExitCode);
+        using (var doc = JsonDocument.Parse(defaultLogRes.Stdout))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal(0, doc.RootElement.GetProperty("exitCode").GetInt32());
+        }
+
+        Assert.DoesNotContain("plugin-info-log", defaultLogRes.Stderr, StringComparison.Ordinal);
+        Assert.Contains("plugin-warn-log", defaultLogRes.Stderr, StringComparison.Ordinal);
+
+        // 2. DOTRACK_LOGGING__LEVEL=Information routes plugin ILogger.LogInformation strictly to stderr; stdout JSON stays pure.
+        var infoLogRes = await RunHostAsync(
+            ["hello", "log-exit", "--output", "json"],
+            extraEnv: new Dictionary<string, string?> { ["DOTRACK_LOGGING__LEVEL"] = "Information" });
+        Assert.Equal(ExitCodes.Success, infoLogRes.ExitCode);
+        using (var doc = JsonDocument.Parse(infoLogRes.Stdout))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal(0, doc.RootElement.GetProperty("exitCode").GetInt32());
+        }
+
+        Assert.Contains("plugin-info-log", infoLogRes.Stderr, StringComparison.Ordinal);
+        Assert.Contains("plugin-warn-log", infoLogRes.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("plugin-debug-log", infoLogRes.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("plugin-trace-log", infoLogRes.Stderr, StringComparison.Ordinal);
+
+        // 3. Arbitrary custom exit codes (42, 127, 255) propagate accurately to the OS process exit code.
+        foreach (var expectedCode in new[] { 42, 127, 255 })
+        {
+            var exitRes = await RunHostAsync(["hello", "log-exit", "--exit-code", expectedCode.ToString()]);
+            Assert.Equal(expectedCode, exitRes.ExitCode);
+            Assert.Equal($"exit-code:{expectedCode}", exitRes.Stdout.Trim());
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedPlugin_SecretStore_PersistsAcrossSubprocessesIsolatedFromCredentials()
+    {
+        Directory.CreateDirectory(_tempHome);
+
+        var installBasic = await RunHostAsync(["plugin", "install", fixture.BasicNupkgPath]);
+        Assert.True(installBasic.ExitCode == ExitCodes.Success, installBasic.Stderr);
+
+        const string scope = "plugin.e2e-scope";
+        const string key = "relay-token";
+        const string secretValue = "s3cr3t-cross-proc-value!";
+
+        // 1. Subprocess #1 stores secret via context.Secrets (AllowClearTextFallback = true for cross-platform headless CI).
+        var setRes = await RunHostAsync(
+            ["hello", "secret", "set", "--scope", scope, "--key", key, "--value", secretValue, "--output", "json"]);
+        Assert.True(setRes.ExitCode == ExitCodes.Success, $"secret set failed:\n{setRes.Stderr}\n{setRes.Stdout}");
+
+        var expectedSecretFile = Path.Combine(_tempHome, "config", "secrets", $"{scope}.json");
+        var hostCredentialsFile = Path.Combine(_tempHome, "config", "credentials.json");
+        var hostConfigFile = Path.Combine(_tempHome, "config", "config.json");
+
+        Assert.True(File.Exists(expectedSecretFile), $"Expected scoped secret file at '{expectedSecretFile}'.");
+        Assert.False(File.Exists(hostCredentialsFile), "Plugin secrets must remain physically isolated from host credentials.json.");
+        if (File.Exists(hostConfigFile))
+        {
+            Assert.DoesNotContain(secretValue, await File.ReadAllTextAsync(hostConfigFile), StringComparison.Ordinal);
+        }
+
+        // 2. Subprocess #2 reads the secret back cleanly.
+        var getRes = await RunHostAsync(
+            ["hello", "secret", "get", "--scope", scope, "--key", key, "--output", "json"]);
+        Assert.True(getRes.ExitCode == ExitCodes.Success, $"secret get failed:\n{getRes.Stderr}\n{getRes.Stdout}");
+        using (var doc = JsonDocument.Parse(getRes.Stdout))
+        {
+            Assert.True(doc.RootElement.GetProperty("found").GetBoolean());
+            Assert.Equal(secretValue, doc.RootElement.GetProperty("value").GetString());
+        }
+
+        // 3. List & delete verify full cross-process CRUD lifecycle.
+        var listRes = await RunHostAsync(["hello", "secret", "list", "--scope", scope, "--output", "json"]);
+        Assert.Equal(ExitCodes.Success, listRes.ExitCode);
+        using (var doc = JsonDocument.Parse(listRes.Stdout))
+        {
+            var keys = doc.RootElement.GetProperty("keys").EnumerateArray().Select(static e => e.GetString()!).ToArray();
+            Assert.Equal([key], keys);
+        }
+
+        var delRes = await RunHostAsync(["hello", "secret", "delete", "--scope", scope, "--key", key, "--output", "json"]);
+        Assert.Equal(ExitCodes.Success, delRes.ExitCode);
+        using (var doc = JsonDocument.Parse(delRes.Stdout))
+        {
+            Assert.True(doc.RootElement.GetProperty("deleted").GetBoolean());
+        }
+
+        var getAfterDel = await RunHostAsync(["hello", "secret", "get", "--scope", scope, "--key", key, "--output", "json"]);
+        Assert.Equal(ExitCodes.Success, getAfterDel.ExitCode);
+        using (var doc = JsonDocument.Parse(getAfterDel.Stdout))
+        {
+            Assert.False(doc.RootElement.GetProperty("found").GetBoolean());
+        }
+    }
+
     private async Task<SubprocessResult> RunHostAsync(
         IReadOnlyList<string> args,
         Dictionary<string, string?>? extraEnv = null)
     {
+        var psi = CreateHostStartInfo(args, extraEnv, redirectStandardInput: false);
+
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start DotRack.Host subprocess.");
+
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+
+        return new SubprocessResult(
+            process.ExitCode,
+            await stdoutTask.ConfigureAwait(false),
+            await stderrTask.ConfigureAwait(false));
+    }
+
+    private async Task<RawSubprocessResult> RunHostRawAsync(
+        IReadOnlyList<string> args,
+        byte[]? stdinBytes = null,
+        Dictionary<string, string?>? extraEnv = null)
+    {
+        var psi = CreateHostStartInfo(args, extraEnv, redirectStandardInput: true);
+
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start DotRack.Host subprocess.");
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var stdoutTask = ReadStreamBytesAsync(process.StandardOutput.BaseStream, cts.Token);
+        var stderrTask = ReadStreamBytesAsync(process.StandardError.BaseStream, cts.Token);
+
+        if (stdinBytes is { Length: > 0 })
+        {
+            await process.StandardInput.BaseStream.WriteAsync(stdinBytes, cts.Token).ConfigureAwait(false);
+            await process.StandardInput.BaseStream.FlushAsync(cts.Token).ConfigureAwait(false);
+        }
+
+        process.StandardInput.Close();
+
+        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+
+        return new RawSubprocessResult(
+            process.ExitCode,
+            await stdoutTask.ConfigureAwait(false),
+            await stderrTask.ConfigureAwait(false));
+    }
+
+    private ProcessStartInfo CreateHostStartInfo(
+        IReadOnlyList<string> args,
+        Dictionary<string, string?>? extraEnv,
+        bool redirectStandardInput)
+    {
         var psi = new ProcessStartInfo
         {
             FileName = "dotnet",
+            RedirectStandardInput = redirectStandardInput,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -240,22 +465,19 @@ public sealed class PluginLifecycleE2ETests(HostPluginPackageFixture fixture) : 
             }
         }
 
-        using var process = Process.Start(psi)
-            ?? throw new InvalidOperationException("Failed to start DotRack.Host subprocess.");
+        return psi;
+    }
 
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-
-        return new SubprocessResult(
-            process.ExitCode,
-            await stdoutTask.ConfigureAwait(false),
-            await stderrTask.ConfigureAwait(false));
+    private static async Task<byte[]> ReadStreamBytesAsync(Stream source, CancellationToken cancellationToken)
+    {
+        using var buffer = new MemoryStream();
+        await source.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        return buffer.ToArray();
     }
 
     private sealed record SubprocessResult(int ExitCode, string Stdout, string Stderr);
+
+    private sealed record RawSubprocessResult(int ExitCode, byte[] StdoutBytes, byte[] StderrBytes);
 }
 
 public sealed class HostPluginPackageFixture : IAsyncLifetime

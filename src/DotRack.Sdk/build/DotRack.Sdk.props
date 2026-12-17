@@ -2,8 +2,8 @@
   <PropertyGroup>
     <DotRackSdkImported>true</DotRackSdkImported>
     <DotRackEnablePluginPackaging Condition="'$(DotRackEnablePluginPackaging)' == ''">true</DotRackEnablePluginPackaging>
-    <DotRackHostApiVersion Condition="'$(DotRackHostApiVersion)' == ''">0.1</DotRackHostApiVersion>
-    <DotRackMinHostVersion Condition="'$(DotRackMinHostVersion)' == ''">0.0.1</DotRackMinHostVersion>
+    <DotRackHostApiVersion Condition="'$(DotRackHostApiVersion)' == ''">0.2</DotRackHostApiVersion>
+    <DotRackMinHostVersion Condition="'$(DotRackMinHostVersion)' == ''">0.0.2</DotRackMinHostVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(DotRackEnablePluginPackaging)' == 'true'">

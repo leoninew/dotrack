@@ -195,8 +195,8 @@ public sealed class ManifestValidationAndChecksumTests : IDisposable
             DisplayName = "Sample Plugin",
             Description = "Sample description.",
             Authors = ["Acme Team"],
-            HostApiVersion = "0.1",
-            MinHostVersion = "0.1.0",
+            HostApiVersion = HostApiVersion.CurrentVersionString,
+            MinHostVersion = "0.0.2",
             Targets = new Dictionary<string, PluginTargetEntry>(StringComparer.OrdinalIgnoreCase)
             {
                 ["net8.0"] = new()

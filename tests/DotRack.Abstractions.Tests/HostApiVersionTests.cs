@@ -6,13 +6,13 @@ namespace DotRack.Abstractions.Tests;
 public sealed class HostApiVersionTests
 {
     [Fact]
-    public void Current_IsZeroPointOne()
+    public void Current_IsZeroPointTwo()
     {
-        Assert.Equal("0.1", HostApiVersion.CurrentVersionString);
-        Assert.Equal(new HostApiVersion(0, 1), HostApiVersion.Current);
+        Assert.Equal("0.2", HostApiVersion.CurrentVersionString);
+        Assert.Equal(new HostApiVersion(0, 2), HostApiVersion.Current);
         Assert.Equal(0, HostApiVersion.Current.Major);
-        Assert.Equal(1, HostApiVersion.Current.Minor);
-        Assert.Equal("0.1", HostApiVersion.Current.ToString());
+        Assert.Equal(2, HostApiVersion.Current.Minor);
+        Assert.Equal("0.2", HostApiVersion.Current.ToString());
     }
 
     [Theory]

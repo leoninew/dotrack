@@ -8,7 +8,7 @@
     <Version>1.0.0</Version>
     <Description>Minimal dual-target DotRack plugin sample demonstrating DI, configuration, strong-typed arguments, text/json output, and DotRack.Sdk packaging.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <DotRackSdkVersion Condition="'$(DotRackSdkVersion)' == ''">0.0.1</DotRackSdkVersion>
+    <DotRackSdkVersion Condition="'$(DotRackSdkVersion)' == ''">0.0.2</DotRackSdkVersion>
   </PropertyGroup>
 
   <!-- In external repositories, consume DotRack.Sdk directly from NuGet.org or your private feed. -->

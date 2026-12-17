@@ -1,6 +1,9 @@
 using DotRack.Abstractions.Commands;
 using DotRack.Abstractions.Host;
 using DotRack.Abstractions.Output;
+using DotRack.Abstractions.Security;
+using DotRack.Core.Output;
+using DotRack.Core.Security;
 using Microsoft.Extensions.Configuration;
 
 namespace DotRack.Core.Execution;
@@ -29,7 +32,9 @@ public sealed class CommandContext : ICommandContext
         IReadOnlyList<string> unmatchedTokens,
         IReadOnlySet<string> suppliedOptionNames,
         IReadOnlyDictionary<string, object?> optionValues,
-        IReadOnlyDictionary<string, object?> argumentValues)
+        IReadOnlyDictionary<string, object?> argumentValues,
+        ICommandStreams? streams = null,
+        ISecretStore? secrets = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(services);
@@ -44,6 +49,10 @@ public sealed class CommandContext : ICommandContext
 
         Format = format;
         Output = output;
+        Streams = streams ?? new InjectedCommandStreams(
+            fallbackOutputWriter: output.StandardOutput,
+            fallbackErrorWriter: output.StandardError);
+        Secrets = secrets ?? new CrossPlatformSecretStore(paths, output.StandardError);
         Services = services;
         Configuration = configuration;
         Host = host;
@@ -61,6 +70,12 @@ public sealed class CommandContext : ICommandContext
 
     /// <inheritdoc />
     public IOutputWriter Output { get; }
+
+    /// <inheritdoc />
+    public ICommandStreams Streams { get; }
+
+    /// <inheritdoc />
+    public ISecretStore Secrets { get; }
 
     /// <inheritdoc />
     public IServiceProvider Services { get; }

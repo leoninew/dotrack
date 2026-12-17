@@ -81,6 +81,8 @@ internal sealed class StderrLoggerProvider : ILoggerProvider
                 {
                     standardError.WriteLine(exception.ToString());
                 }
+
+                standardError.Flush();
             }
         }
     }

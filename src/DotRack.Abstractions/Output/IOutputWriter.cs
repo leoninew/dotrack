@@ -57,4 +57,10 @@ public interface IOutputWriter
     /// </summary>
     /// <param name="message">The error message.</param>
     void WriteError(string message);
+
+    /// <summary>
+    /// Flushes buffered output on both <see cref="StandardOutput"/> and <see cref="StandardError"/>.
+    /// Recommended for long-running commands and before switching to raw binary streams.
+    /// </summary>
+    void Flush();
 }

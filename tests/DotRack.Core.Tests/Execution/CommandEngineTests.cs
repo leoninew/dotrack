@@ -478,7 +478,7 @@ public sealed class CommandEngineTests
         Assert.Equal(ExitCodes.Success, exitCode);
         using var doc = JsonDocument.Parse(stdout.ToString());
         Assert.Equal("0.1.0", doc.RootElement.GetProperty("version").GetString());
-        Assert.Equal("0.1", doc.RootElement.GetProperty("api").GetString());
+        Assert.Equal(DotRack.Abstractions.Host.HostApiVersion.CurrentVersionString, doc.RootElement.GetProperty("api").GetString());
     }
 
     [Fact]

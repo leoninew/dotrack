@@ -39,7 +39,7 @@ public sealed class PluginManifest
     [JsonPropertyName("authors")]
     public IReadOnlyList<string> Authors { get; set; } = [];
 
-    /// <summary>Gets or sets the required host API version string (for example, <c>"0.1"</c>).</summary>
+    /// <summary>Gets or sets the required host API version string (for example, <c>"0.2"</c>).</summary>
     [JsonPropertyName("hostApiVersion")]
     public string HostApiVersion { get; set; } = string.Empty;
 

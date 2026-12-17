@@ -1,4 +1,6 @@
 using DotRack.Abstractions.Commands;
+using DotRack.Abstractions.Output;
+using DotRack.Abstractions.Security;
 using DotRack.Core.Hosting;
 using DotRack.Plugins;
 using DotRack.Plugins.Commands;
@@ -28,7 +30,10 @@ public static class DotRackApplication
         PluginHostOptions? pluginOptions = null,
         TextWriter? standardOutput = null,
         TextWriter? standardError = null,
-        IReadOnlyDictionary<string, string?>? environmentVariables = null)
+        IReadOnlyDictionary<string, string?>? environmentVariables = null,
+        TextReader? standardInput = null,
+        ICommandStreams? standardStreams = null,
+        ISecretStore? secretStore = null)
     {
         var registryStore = new PluginRegistryStore();
         var localPluginManager = new LocalPluginManager(registryStore);
@@ -108,6 +113,21 @@ public static class DotRackApplication
             builder.UseStandardError(standardError);
         }
 
+        if (standardInput is not null)
+        {
+            builder.UseStandardInput(standardInput);
+        }
+
+        if (standardStreams is not null)
+        {
+            builder.UseStandardStreams(standardStreams);
+        }
+
+        if (secretStore is not null)
+        {
+            builder.UseSecretStore(secretStore);
+        }
+
         if (environmentVariables is not null)
         {
             builder.UseEnvironmentVariables(environmentVariables);
@@ -127,7 +147,10 @@ public static class DotRackApplication
         TextWriter? standardError = null,
         IReadOnlyDictionary<string, string?>? environmentVariables = null,
         Action<DotRackHostBuilder>? configureBuilder = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TextReader? standardInput = null,
+        ICommandStreams? standardStreams = null,
+        ISecretStore? secretStore = null)
     {
         ArgumentNullException.ThrowIfNull(args);
 
@@ -136,7 +159,10 @@ public static class DotRackApplication
             pluginOptions,
             standardOutput,
             standardError,
-            environmentVariables);
+            environmentVariables,
+            standardInput,
+            standardStreams,
+            secretStore);
 
         configureBuilder?.Invoke(builder);
 

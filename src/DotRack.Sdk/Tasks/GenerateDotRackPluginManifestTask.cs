@@ -51,7 +51,7 @@ public sealed class GenerateDotRackPluginManifestTask : Microsoft.Build.Utilitie
     public string? Authors { get; set; }
 
     /// <summary>Gets or sets the default host API version string.</summary>
-    public string HostApiVersion { get; set; } = "0.1";
+    public string HostApiVersion { get; set; } = "0.2";
 
     /// <summary>Gets or sets the default minimum host semantic version.</summary>
     public string? MinHostVersion { get; set; }
@@ -129,7 +129,7 @@ public sealed class GenerateDotRackPluginManifestTask : Microsoft.Build.Utilitie
             var effectiveId = FirstNonEmpty(metadataOverride?.Id, PluginId) ?? PluginId;
             var effectiveDisplayName = FirstNonEmpty(metadataOverride?.DisplayName, DisplayName, effectiveId);
             var effectiveDescription = FirstNonEmpty(metadataOverride?.Description, Description);
-            var effectiveHostApi = FirstNonEmpty(metadataOverride?.HostApiVersion, HostApiVersion) ?? "0.1";
+            var effectiveHostApi = FirstNonEmpty(metadataOverride?.HostApiVersion, HostApiVersion) ?? "0.2";
             var effectiveMinHost = FirstNonEmpty(metadataOverride?.MinHostVersion, MinHostVersion);
             var effectiveAuthors = metadataOverride?.Authors is { Count: > 0 }
                 ? metadataOverride.Authors

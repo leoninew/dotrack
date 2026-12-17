@@ -26,7 +26,7 @@ internal sealed class SdkPluginManifest
     public List<string> Authors { get; set; } = [];
 
     [JsonPropertyName("hostApiVersion")]
-    public string HostApiVersion { get; set; } = "0.1";
+    public string HostApiVersion { get; set; } = "0.2";
 
     [JsonPropertyName("minHostVersion")]
     public string? MinHostVersion { get; set; }

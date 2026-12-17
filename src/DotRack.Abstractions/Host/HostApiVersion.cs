@@ -10,12 +10,12 @@ public readonly record struct HostApiVersion : IComparable<HostApiVersion>
     /// <summary>
     /// The string representation of the current DotRack host API version.
     /// </summary>
-    public const string CurrentVersionString = "0.1";
+    public const string CurrentVersionString = "0.2";
 
     /// <summary>
-    /// Gets the current DotRack host API version (<c>0.1</c>).
+    /// Gets the current DotRack host API version (<c>0.2</c>).
     /// </summary>
-    public static HostApiVersion Current { get; } = new(0, 1);
+    public static HostApiVersion Current { get; } = new(0, 2);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HostApiVersion"/> struct.

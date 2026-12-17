@@ -9,7 +9,7 @@
 
 ## 构建方式一：从 NuGet.org 直接还原（`DotRack.Sdk` 发布后）
 
-`DotRack.Sdk`（当前默认 `0.0.1`）在 NuGet.org 可用后，可直接打开或在命令行构建整个示例解决方案：
+`DotRack.Sdk`（当前默认 `0.0.2`）在 NuGet.org 可用后，可直接打开或在命令行构建整个示例解决方案：
 
 ```bash
 dotnet build samples/DotRack.Samples.sln -c Release

@@ -30,7 +30,7 @@ public sealed class PluginScaffoldOptions
             return plusIndex > 0 ? informational[..plusIndex] : informational;
         }
 
-        return assembly.GetName().Version?.ToString(3) ?? "0.0.1";
+        return assembly.GetName().Version?.ToString(3) ?? "0.0.2";
     }
 
     /// <summary>Gets or sets the plugin project and package identifier (for example, <c>Acme.HelloPlugin</c>).</summary>

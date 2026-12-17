@@ -2,6 +2,7 @@ using DotRack.Abstractions.Commands;
 using DotRack.Abstractions.Host;
 using DotRack.Abstractions.Output;
 using DotRack.Abstractions.Plugins;
+using DotRack.Abstractions.Security;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
@@ -159,7 +160,7 @@ public sealed class CommandContractsTests
         Assert.Equal("Acme.Tools.Sample", attr.Id);
         Assert.Equal("Sample Plugin", attr.DisplayName);
         Assert.Equal("Example description", attr.Description);
-        Assert.Equal("0.1", attr.HostApiVersion);
+        Assert.Equal("0.2", attr.HostApiVersion);
         Assert.Equal("0.1.0", attr.MinHostVersion);
         Assert.Equal(["Acme"], attr.Authors);
 
@@ -177,6 +178,26 @@ public sealed class CommandContractsTests
         Assert.Equal(1, (int)OutputFormat.Json);
     }
 
+    [Fact]
+    public void SecretStoreContracts_DefaultOptionsAndExceptionConstructorsWork()
+    {
+        var options = new SecretStoreOptions();
+        Assert.False(options.AllowClearTextFallback);
+        options.AllowClearTextFallback = true;
+        Assert.True(options.AllowClearTextFallback);
+
+        var defaultEx = new SecretStoreException();
+        Assert.NotNull(defaultEx.Message);
+
+        var msgEx = new SecretStoreException("keyring unavailable");
+        Assert.Equal("keyring unavailable", msgEx.Message);
+
+        var inner = new IOException("io failure");
+        var wrappedEx = new SecretStoreException("secret write failed", inner);
+        Assert.Equal("secret write failed", wrappedEx.Message);
+        Assert.Same(inner, wrappedEx.InnerException);
+    }
+
     [Command("sample", Description = "Sample group command")]
     private sealed class SampleParentCommand : CommandBase;
 
@@ -188,6 +209,10 @@ public sealed class CommandContractsTests
         public OutputFormat Format => OutputFormat.Text;
 
         public IOutputWriter Output => throw new NotSupportedException();
+
+        public ICommandStreams Streams => throw new NotSupportedException();
+
+        public ISecretStore Secrets => throw new NotSupportedException();
 
         public IServiceProvider Services => throw new NotSupportedException();
 

@@ -4,9 +4,11 @@ using System.CommandLine.Parsing;
 using System.ComponentModel.DataAnnotations;
 using DotRack.Abstractions.Commands;
 using DotRack.Abstractions.Output;
+using DotRack.Abstractions.Security;
 using DotRack.Core.Commands;
 using DotRack.Core.Output;
 using DotRack.Core.Parsing;
+using DotRack.Core.Security;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DotRack.Core.Execution;
@@ -143,7 +145,9 @@ public sealed class CommandEngine
                 parseResult.UnmatchedTokens,
                 CollectGlobalSuppliedOptions(parseResult, adapted.GlobalOptions, adapted.VersionOption),
                 new Dictionary<string, object?>(StringComparer.Ordinal),
-                new Dictionary<string, object?>(StringComparer.Ordinal));
+                new Dictionary<string, object?>(StringComparer.Ordinal),
+                ResolveStreams(options),
+                ResolveSecrets(options));
 
             return await ExecuteHandlerSafeAsync(
                 options.Host.CommandName,
@@ -249,7 +253,9 @@ public sealed class CommandEngine
             parseResult.UnmatchedTokens,
             suppliedOptions,
             optionValues,
-            argumentValues);
+            argumentValues,
+            ResolveStreams(options),
+            ResolveSecrets(options));
 
         if (descriptor.CommandType is not null)
         {
@@ -649,6 +655,44 @@ public sealed class CommandEngine
             : $"{commandName} ({ex.MemberName})";
 
         outputWriter.WriteError($"Error [{attribution}]: {ex.Message}");
+    }
+
+    private static ICommandStreams ResolveStreams(CommandInvocationOptions options)
+    {
+        if (options.Streams is not null)
+        {
+            return options.Streams;
+        }
+
+        if (options.Services.GetService<ICommandStreams>() is { } registeredStreams)
+        {
+            return registeredStreams;
+        }
+
+        if (ReferenceEquals(options.StandardOutput, Console.Out) &&
+            ReferenceEquals(options.StandardError, Console.Error))
+        {
+            return ConsoleCommandStreams.Instance;
+        }
+
+        return new InjectedCommandStreams(
+            fallbackOutputWriter: options.StandardOutput,
+            fallbackErrorWriter: options.StandardError);
+    }
+
+    private static ISecretStore ResolveSecrets(CommandInvocationOptions options)
+    {
+        if (options.Secrets is not null)
+        {
+            return options.Secrets;
+        }
+
+        if (options.Services.GetService<ISecretStore>() is { } registeredSecrets)
+        {
+            return registeredSecrets;
+        }
+
+        return new CrossPlatformSecretStore(options.Paths, options.StandardError);
     }
 
     private static void WriteRuntimeException(

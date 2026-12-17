@@ -2,12 +2,15 @@ using System.Collections;
 using DotRack.Abstractions.Commands;
 using DotRack.Abstractions.Host;
 using DotRack.Abstractions.Output;
+using DotRack.Abstractions.Security;
 using DotRack.Core.Commands;
 using DotRack.Core.Completion;
 using DotRack.Core.Configuration;
 using DotRack.Core.Execution;
 using DotRack.Core.Hosting.Commands;
+using DotRack.Core.Output;
 using DotRack.Core.Parsing;
+using DotRack.Core.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -36,6 +39,10 @@ public sealed class DotRackHostBuilder
     private Func<Environment.SpecialFolder, string>? _specialFolderProvider;
     private TextWriter _standardOutput = Console.Out;
     private TextWriter _standardError = Console.Error;
+    private TextReader? _standardInput;
+    private ICommandStreams? _standardStreams;
+    private ISecretStore? _secretStore;
+    private bool _hasCustomOutputOrError;
     private bool _includeBuiltInCommands = true;
 
     /// <summary>Sets the display application name (default: <c>"DotRack"</c>).</summary>
@@ -115,6 +122,7 @@ public sealed class DotRackHostBuilder
     {
         ArgumentNullException.ThrowIfNull(standardOutput);
         _standardOutput = standardOutput;
+        _hasCustomOutputOrError = true;
         return this;
     }
 
@@ -123,6 +131,31 @@ public sealed class DotRackHostBuilder
     {
         ArgumentNullException.ThrowIfNull(standardError);
         _standardError = standardError;
+        _hasCustomOutputOrError = true;
+        return this;
+    }
+
+    /// <summary>Sets an injectable standard input text reader (avoids touching process <see cref="Console.In"/>).</summary>
+    public DotRackHostBuilder UseStandardInput(TextReader standardInput)
+    {
+        ArgumentNullException.ThrowIfNull(standardInput);
+        _standardInput = standardInput;
+        return this;
+    }
+
+    /// <summary>Sets an injectable <see cref="ICommandStreams"/> implementation for text and raw binary streams.</summary>
+    public DotRackHostBuilder UseStandardStreams(ICommandStreams streams)
+    {
+        ArgumentNullException.ThrowIfNull(streams);
+        _standardStreams = streams;
+        return this;
+    }
+
+    /// <summary>Sets a custom <see cref="ISecretStore"/> implementation for scoped secret persistence.</summary>
+    public DotRackHostBuilder UseSecretStore(ISecretStore secretStore)
+    {
+        ArgumentNullException.ThrowIfNull(secretStore);
+        _secretStore = secretStore;
         return this;
     }
 
@@ -285,6 +318,27 @@ public sealed class DotRackHostBuilder
 
         var effectiveVerbose = stage0.IsVerbose || defaultVerbose;
 
+        var configuredLogLevel = LogLevel.Warning;
+        if (configSnapshot.TryGet(LayeredConfigurationLoader.LoggingLevelKey, out var logLevelEntry) &&
+            logLevelEntry is not null &&
+            !string.IsNullOrWhiteSpace(logLevelEntry.Value))
+        {
+            if (TryParseLogLevel(logLevelEntry.Value, out var parsedLogLevel))
+            {
+                configuredLogLevel = parsedLogLevel;
+            }
+            else if (!isDoctorCommand)
+            {
+                _standardError.WriteLine(
+                    $"Error [{metadata.CommandName} ({LayeredConfigurationLoader.LoggingLevelKey})]: Invalid log level '{logLevelEntry.Value}'. Expected one of: Trace, Debug, Information, Warning, Error, Critical, None.");
+                return ExitCodes.UsageError;
+            }
+        }
+
+        // Resolve injectable streams & secret store before building DI container.
+        var commandStreams = ResolveEffectiveStreams();
+        var secretStore = _secretStore ?? new CrossPlatformSecretStore(paths, _standardError);
+
         // Prepare services and commands before the single BuildServiceProvider() call.
         var services = new ServiceCollection();
         var commands = new CommandRegistry();
@@ -297,13 +351,18 @@ public sealed class DotRackHostBuilder
         services.AddSingleton(configSnapshot.Configuration);
         services.AddSingleton(configSnapshot);
         services.AddSingleton<IConfigManager>(new ConfigManager(paths, configSnapshot));
+        services.AddSingleton(commandStreams);
+        services.AddSingleton(secretStore);
         services.AddSingleton(new CompletionEngine(
             commands,
             includeHostGlobalOptions: true,
             enableRootVersionOption: _includeBuiltInCommands));
 
         // Route all ILogger output strictly to stderr so stdout remains clean for text|json results.
-        var minLogLevel = effectiveVerbose ? LogLevel.Debug : LogLevel.Warning;
+        // --verbose guarantees at least Debug while preserving an explicitly configured Trace level.
+        var minLogLevel = effectiveVerbose && configuredLogLevel > LogLevel.Debug
+            ? LogLevel.Debug
+            : configuredLogLevel;
         services.AddLogging(logging =>
         {
             logging.ClearProviders();
@@ -357,6 +416,8 @@ public sealed class DotRackHostBuilder
             Paths = paths,
             StandardOutput = _standardOutput,
             StandardError = _standardError,
+            Streams = commandStreams,
+            Secrets = secretStore,
             GetEnvironmentVariable = EnvLookup,
             DefaultOutputFormat = defaultFormat,
             DefaultProfile = configSnapshot.ActiveProfile,
@@ -368,6 +429,47 @@ public sealed class DotRackHostBuilder
         };
 
         return await engine.InvokeAsync(args, invocationOptions, cancellationToken).ConfigureAwait(false);
+    }
+
+    private ICommandStreams ResolveEffectiveStreams()
+    {
+        if (_standardStreams is not null)
+        {
+            return _standardStreams;
+        }
+
+        if (_standardInput is not null ||
+            _hasCustomOutputOrError ||
+            !ReferenceEquals(_standardOutput, Console.Out) ||
+            !ReferenceEquals(_standardError, Console.Error))
+        {
+            return new InjectedCommandStreams(
+                standardInput: _standardInput,
+                fallbackOutputWriter: _standardOutput,
+                fallbackErrorWriter: _standardError);
+        }
+
+        return ConsoleCommandStreams.Instance;
+    }
+
+    private static bool TryParseLogLevel(string raw, out LogLevel level)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0 || int.TryParse(trimmed, out _))
+        {
+            level = default;
+            return false;
+        }
+
+        if (Enum.TryParse<LogLevel>(trimmed, ignoreCase: true, out var parsed) &&
+            Enum.IsDefined(parsed))
+        {
+            level = parsed;
+            return true;
+        }
+
+        level = default;
+        return false;
     }
 
     private static LayeredConfigurationSnapshot BuildDoctorFallbackConfigurationSnapshot(

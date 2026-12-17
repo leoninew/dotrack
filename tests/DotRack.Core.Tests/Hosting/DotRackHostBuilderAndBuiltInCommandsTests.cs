@@ -41,7 +41,7 @@ public sealed class DotRackHostBuilderAndBuiltInCommandsTests : IDisposable
         Assert.Equal("DotRack", doc.RootElement.GetProperty("applicationName").GetString());
         Assert.Equal("dotrack", doc.RootElement.GetProperty("commandName").GetString());
         Assert.Equal("0.1.0", doc.RootElement.GetProperty("version").GetString());
-        Assert.Equal("0.1", doc.RootElement.GetProperty("hostApiVersion").GetString());
+        Assert.Equal(DotRack.Abstractions.Host.HostApiVersion.CurrentVersionString, doc.RootElement.GetProperty("hostApiVersion").GetString());
 
 #if NET10_0_OR_GREATER
         Assert.Equal("net10.0", doc.RootElement.GetProperty("targetFramework").GetString());

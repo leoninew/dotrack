@@ -79,4 +79,11 @@ public sealed class TextOutputWriter : IOutputWriter
         ArgumentNullException.ThrowIfNull(message);
         StandardError.WriteLine(message);
     }
+
+    /// <inheritdoc />
+    public void Flush()
+    {
+        StandardOutput.Flush();
+        StandardError.Flush();
+    }
 }

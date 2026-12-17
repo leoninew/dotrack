@@ -80,4 +80,11 @@ public sealed class JsonOutputWriter : IOutputWriter
         ArgumentNullException.ThrowIfNull(message);
         StandardError.WriteLine(message);
     }
+
+    /// <inheritdoc />
+    public void Flush()
+    {
+        StandardOutput.Flush();
+        StandardError.Flush();
+    }
 }
