@@ -8,10 +8,10 @@ DotRack 提供统一的命令行宿主（`dotrack` 全局工具及可嵌入白�
 
 | NuGet 包 | 定位 | 依赖关系 | 目标框架 |
 | --- | --- | --- | --- |
-| `DotRack.Abstractions` | 极简稳定公共契约（命令、输出、插件、宿主元数据；零解析库与零 NuGet 依赖） | 仅 `Microsoft.Extensions.{DI,Configuration,Logging}.Abstractions` (`8.0.x`) | `net8.0;net10.0` |
-| `DotRack.Core` | 命令引擎（内封 `System.CommandLine` 2.0）、5 层多 Profile 配置、脱敏、Shell 补全与 `DotRackHostBuilder` | `DotRack.Abstractions` | `net8.0;net10.0` |
+| `DotRack.Abstractions` | 极简稳定公共契约（`HostApiVersion 0.2`：命令、输出、`ICommandStreams`、`ISecretStore`、插件、宿主元数据；零解析库与零 NuGet 依赖） | 仅 `Microsoft.Extensions.{DI,Configuration,Logging}.Abstractions` (`8.0.x`) | `net8.0;net10.0` |
+| `DotRack.Core` | 命令引擎（内封 `System.CommandLine` 2.0，支持 `--` 透传）、标准流、5 层多 Profile 配置与 `logging:level`、跨平台 `ISecretStore`、脱敏、Shell 补全与 `DotRackHostBuilder` | `DotRack.Abstractions` | `net8.0;net10.0` |
 | `DotRack.Plugins` | Manifest Schema v1、原生 ALC 懒加载运行时、`NuGet.Protocol` 私有源客户端、跨平台凭据、脚手架与 `doctor` | `DotRack.Abstractions`（严禁反向依赖 `Core`/`Host`/`Sdk`） | `net8.0;net10.0` |
-| `DotRack.Sdk` | 插件自动打包 MSBuild `.props`/`.targets` 与 `MetadataLoadContext` 只读静态扫描 Task | `DotRack.Abstractions`（不污染插件运行输出） | `net8.0;net10.0` |
+| `DotRack.Sdk` | 插件自动打包 MSBuild `.props`/`.targets`（默认 `HostApiVersion 0.2` / `0.0.2`）与 `MetadataLoadContext` 只读静态扫描 Task | `DotRack.Abstractions`（不污染插件运行输出） | `net8.0;net10.0` |
 | `DotRack.Host` | 官方 `dotrack` `dotnet tool` 极薄入口与 `Ctrl+C`/`SIGINT` → `130` 信号桥接 | `DotRack.Core` + `DotRack.Plugins` | `net8.0;net10.0` |
 
 ## 环境要求
@@ -31,7 +31,7 @@ bash scripts/pack-release.sh --output ./artifacts/feed
 dotnet tool install DotRack.Host \
   --tool-path ./artifacts/tools \
   --add-source ./artifacts/feed \
-  --version 0.0.1
+  --version 0.0.2
 
 export PATH="$(pwd)/artifacts/tools:$PATH"
 export DOTRACK_HOME="$(pwd)/artifacts/home"
@@ -66,7 +66,7 @@ bash scripts/verify-e2e.sh
 
 ## 内置命令速查
 
-所有内置管理命令均受 `--no-plugin` 保护（即使业务插件全部跳过或受损仍可排障卸载），并统一支持全局选项 `--output <text|json>`、`--output-format <text|json>`、`--profile <name>`、`--verbose`、`--no-plugin` 与标准退出码（`0` 成功、`1` 运行错误、`2` 用法/校验错误、`130` 取消中断）：
+所有内置管理命令均受 `--no-plugin` 保护（即使业务插件全部跳过或受损仍可排障卸载），并统一支持全局选项 `--output <text|json>`、`--output-format <text|json>`、`--profile <name>`、`--verbose`、`--no-plugin`、`--` 参数原样透传、分层日志级别（`logging:level` / `DOTRACK_LOGGING__LEVEL`，仅写 `stderr`）与标准退出码（`0` 成功、`1` 运行错误、`2` 用法/校验错误、`130` 取消中断；包装/转发类插件命令亦可原样透传任意 `0–255` 自定义退出码）：
 
 | 命令组 | 子命令 | 说明 |
 | --- | --- | --- |
@@ -97,5 +97,5 @@ bash scripts/verify-e2e.sh
 
 ## 当前状态与范围边界
 
-- **已实现（M1–M4 全部交付并通过双目标验收）**：5 包分层架构、`DotRack.Core` 命令引擎与 5 层配置脱敏、`DotRack.Sdk` 自动打包与静态扫描、`DotRack.Plugins` 隔离运行时与 `NuGet.Protocol` 私有源全生命周期、`doctor` 全链路自检、PowerShell/Bash/Zsh 自动补全、`plugin init` 脚手架、`samples/` 双目标示例及打包/CI 基线。
+- **已实现（M1–M4 及 `v0.0.2` / `HostApiVersion 0.2` 底座增强全部交付并通过双目标验收）**：5 包分层架构、`DotRack.Core` 命令引擎（含 `--` 参数透传、可注入 `ICommandStreams`、`IOutputWriter.Flush()`、分层 `logging:level`、作用域隔离 `ISecretStore` 与 5 层配置脱敏）、`DotRack.Sdk` 自动打包与静态扫描、`DotRack.Plugins` 隔离运行时与 `NuGet.Protocol` 私有源全生命周期、`doctor` 全链路自检、PowerShell/Bash/Zsh 自动补全、`plugin init` 脚手架、`samples/` 双目标示例及打包/CI 基线。
 - **明确非目标（Non-Goals）**：本仓库不包含任何业务插件，不构建 Web 插件市场或服务端控制面，不做跨语言进程外插件协议、后台静默自更新或 OS 级进程沙箱。

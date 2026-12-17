@@ -70,7 +70,7 @@ dotrack source add baget http://127.0.0.1:5555/v3/index.json
 dotrack source add offline-dir /srv/dotrack-plugins
 ```
 
-> 安全约束：`sources.json` 严禁存放明文密钥；所有命令输出、JSON 报告及 `401`/`403` 诊断错误均不会回显密码、Token、API Key 或 Basic Base64 载荷。
+> 安全约束：`sources.json` 严禁存放明文密钥；所有命令输出、JSON 报告及 `401`/`403` 诊断错误均不会回显密码、Token、API Key 或 Basic Base64 载荷。业务插件通过 `ISecretStore` 持久化的业务机密独立存放在 `<ConfigDir>/secrets/<scope>.json`，与宿主 NuGet 源 `<ConfigDir>/credentials.json` 严格物理隔离（同样遵循 Windows DPAPI / 可注入 Keyring / 无头默认拒绝静默明文 / 显式确认后 POSIX `0600` 原子写入及宽权限 `stderr` 告警语义）。
 
 ## 3. 插件安装、升级、回滚与卸载
 
@@ -103,7 +103,7 @@ dotrack plugin uninstall Acme.HelloPlugin
 
 设置 `DOTRACK_HOME`（或白标 `<PREFIX>HOME`）时收敛于其下：
 
-- 配置：`<HOME>/config`（`config.json`、`profiles/<profile>.json`、`sources.json`、`credentials.json`）
+- 配置：`<HOME>/config`（`config.json`、`profiles/<profile>.json`、`sources.json`、`credentials.json`、插件作用域机密目录 `secrets/<scope>.json`）
 - 数据与插件：`<HOME>/data`（`plugins.json`、`command-index.json`、`plugins/<id>/<version>/`）
 - 缓存：`<HOME>/cache`（`staging/`、`downloads/`）
 
@@ -128,7 +128,13 @@ dotrack config list --profile staging --format env --reveal
 dotrack config path --output json
 dotrack config unset api:timeout --profile staging
 dotrack config reset --profile staging --yes
+
+# 控制 stderr 最低日志级别（默认 Warning；支持 Trace/Debug/Information/Warning/Error/Critical/None）
+dotrack config set logging:level Information
+DOTRACK_LOGGING__LEVEL=Information dotrack <command> --output json
 ```
+
+> 日志级别说明：`logging:level`（及环境变量 `DOTRACK_LOGGING__LEVEL`）仅控制输出到 `stderr` 的诊断日志（每行即时刷新），绝不污染 `--output json` 的 `stdout`；配置非法级别值将直接返回退出码 `2`（`doctor` 容错回退至 `Warning`）；传入 `--verbose` 时最低级别保证不高于 `Debug`，且不会降级显式配置的 `Trace`。
 
 ## 5. Shell 自动补全（PowerShell / Bash / Zsh）
 
@@ -178,4 +184,4 @@ dotrack --no-plugin doctor --skip-network
 
 ## 7. 白标自定义宿主嵌入
 
-外部团队可直接引用 `DotRack.Core` 与 `DotRack.Plugins`，通过 `DotRackHostBuilder` 自定义应用名、命令名、环境变量前缀（如 `AcmeCli` / `acme` / `ACME_`），复用全套配置、源管理、插件运行时、`doctor` 与 Shell 补全。参见可运行示例 [samples/WhiteLabelHost](../samples/WhiteLabelHost/README.md)。
+外部团队可直接引用 `DotRack.Core` 与 `DotRack.Plugins`（`0.0.2` / `HostApiVersion 0.2`），通过 `DotRackHostBuilder` 自定义应用名、命令名、环境变量前缀（如 `AcmeCli` / `acme` / `ACME_`），按需注入 `UseStandardInput` / `UseStandardStreams` / `UseSecretStore` 等扩展点，复用全套配置、源管理、插件运行时、`doctor` 与 Shell 补全。参见可运行示例 [samples/WhiteLabelHost](../samples/WhiteLabelHost/README.md)。

@@ -1,6 +1,6 @@
 # DotRack 架构设计
 
-状态：**已实现并通过 M1–M4 全量双目标验收（`net8.0;net10.0`）**
+状态：**已实现并通过 M1–M4 及 `v0.0.2`（`HostApiVersion 0.2`）全量双目标验收（`net8.0;net10.0`）**
 
 关联文档：[README](../README.md) · [插件开发手册](plugin-development.md) · [私有源与运维指南](private-sources-and-ops.md) · [范围边界与演进路线图](roadmap.md) · [前代原型复盘](background-audit.md) · [仓库开发约定](../AGENTS.md)
 
@@ -13,8 +13,8 @@ DotRack 是面向现代 .NET 双 LTS（`net8.0` 与 `net10.0`）的模块化、�
 - **原生 NuGet 分发**：完全弃用虚拟 `Plugin.csproj` 与 `Process.Start("dotnet", ...)`，统一基于 `NuGet.Protocol` 与独立注册表实现原子化管理。
 - **禁止提前构建 DI 容器**：插件注册入口 `IDotRackPlugin.Configure(IPluginBuilder)` 显式提供 `IConfiguration`、`IServiceCollection` 与宿主上下文，严禁在注册阶段克隆或调用 `BuildServiceProvider()`。
 - **默认隔离与按需加载**：基于原生 `AssemblyLoadContext` + `AssemblyDependencyResolver` 隔离加载，仅共享最小显式契约白名单；通过 Manifest 命令索引实现零加载内置命令与单插件按需激活。
-- **标准流与退出码契约**：`stdout` 仅输出业务结果（支持 `--output text|json`），日志与诊断一律输出至 `stderr`；严格传播 `0`（成功）、`1`（运行错误）、`2`（用法/参数校验错误）、`130`（取消中断）。
-- **可测试与无静态耦合**：路径、配置、输出流、凭据存储与插件加载器均面向接口注入，禁止硬编码 `Assembly.GetEntryAssembly()`。
+- **标准流与退出码契约**：`stdout` 仅输出业务结果（支持 `--output text|json`、`IOutputWriter.Flush()` 与 `ICommandStreams` 原始二进制流），日志与诊断一律输出至 `stderr`（支持 `logging:level` 分层配置）；严格传播 `0`（成功）、`1`（运行错误）、`2`（用法/参数校验错误）、`130`（取消中断），同时原样透传命令主动返回的任意 `0–255` 退出码。
+- **可测试与无静态耦合**：路径、配置、文本/原始标准流（`ICommandStreams`）、插件机密存储（`ISecretStore`）、源凭据存储与插件加载器均面向接口注入，禁止硬编码 `Assembly.GetEntryAssembly()` 或在测试中静默回退至进程全局 `Console`。
 
 ## 2. 模块拓扑与仓库结构
 
@@ -67,8 +67,8 @@ dotrack/
 │   ├── task/                         # SpecFlow 子任务记录
 │   └── verification/                 # SpecFlow 验证记录
 ├── src/
-│   ├── DotRack.Abstractions/         # Commands/, Output/, Plugins/, Host/
-│   ├── DotRack.Core/                 # Commands/, Parsing/, Execution/, Output/, Configuration/, Completion/, Hosting/
+│   ├── DotRack.Abstractions/         # Commands/, Output/, Security/, Plugins/, Host/
+│   ├── DotRack.Core/                 # Commands/, Parsing/, Execution/, Output/, Security/, Configuration/, Completion/, Hosting/
 │   ├── DotRack.Sdk/                  # build/DotRack.Sdk.{props,targets}, Tasks/
 │   ├── DotRack.Plugins/              # Manifest/, Registry/, Loading/, Installation/, Sources/, NuGet/, Diagnostics/, Scaffolding/, Commands/
 │   └── DotRack.Host/                 # Program.cs, DotRackApplication.cs (ToolCommandName=dotrack)
@@ -99,14 +99,14 @@ dotrack/
 
 ### 3.2 契约零泄露与行为校正
 
-1. **零泄露门禁**：`DotRack.Abstractions` 仅声明 DotRack 自有特性与接口（`[Command]`、`[Option]`、`[Argument(Order = ...)]`、`ICommand`、`CommandBase`、`CommandBase<TParent>`、`ICommandContext`、`ExitCodes`、`OutputFormat`、`IOutputWriter`），并由 `DotRack.Abstractions.Tests` 通过反射检查程序集引用，禁止出现 `System.CommandLine` 或 `NuGet.*`。
+1. **零泄露门禁**：`DotRack.Abstractions` 仅声明 DotRack 自有特性与接口（`[Command]`、`[Option]`、`[Argument(Order = ...)]`、`ICommand`、`CommandBase`、`CommandBase<TParent>`、`ICommandContext`、`ExitCodes`、`OutputFormat`、`IOutputWriter`、`ICommandStreams`、`ISecretStore`、`SecretStoreOptions`、`SecretStoreException`），并由 `DotRack.Abstractions.Tests` 通过反射检查程序集引用，禁止出现 `System.CommandLine` 或 `NuGet.*`。
 2. **退出码规范校正**：
    - `System.CommandLine` 默认对解析错误返回 `1` 且内置异常处理器会吞掉部分异常语义；
    - `DotRack.Core` 强制关闭 `InvocationConfiguration.EnableDefaultExceptionHandler = false`，并在执行包装层实施统一映射：
      - `ParseResult.Errors.Count > 0`、参数转换失败、`DataAnnotations` / `IValidatableObject` 校验失败、`CommandUsageException` → 格式化错误写至 `stderr`，返回 **`2`**；
      - `OperationCanceledException`（含 `Ctrl+C` / `SIGINT` / `SIGTERM` 触发）→ 返回 **`130`**；
      - 其余未捕获异常 → 写诊断错误至 `stderr`（`--verbose` 输出完整堆栈），返回 **`1`**；
-     - 命令正常返回 → 原样透传命令返回值（成功为 **`0`**）。
+     - 命令正常返回 → 原样透传命令返回值（成功为 **`0`**；包装/转发型命令可返回任意 **`0–255`** 自定义退出码如 `42`、`127`、`255`，由宿主准确传播至 OS 进程退出码）。
 3. **默认帮助与版本覆盖**：
    - 替换 `RootCommand` 默认 `VersionOption`，改由统一 `version` 命令与 `--version` 选项实现（支持 `--output text|json`）；
    - 无自身执行逻辑的父命令（仅承载子命令的分组节点）被直接调用时自动输出该节点帮助文档至 `stdout` 并返回 `0`。
@@ -128,6 +128,13 @@ dotrack/
   - 支持多字母单横杠短别名（如 `-pv|--product-version`、`-fv`、`-sv`）与 `"-k|--key"` 管道模板写法（解析模板时自动 `.Trim()`），同时保留未冲突短选项的 POSIX 组合能力（如 `-rq`）；
   - 通过可空属性与 `ICommandContext.HasOption(string name)` 等价替代旧版 `CommandContainer.GetOption(...).HasValue()`；
   - 可选开启 `[Command(AllowUnmatchedTokens = true)]`，通过 `ICommandContext.UnmatchedTokens` 承接透传参数。
+- **`--` 透传分隔符契约**：
+  - `Stage0ArgumentParser` 遇 `--` 立即停止早解析，确保 `--` 之后的 `--no-plugin`/`--help`/`-h`/`--version`/`--output`/`--output-format`/`--profile`/`--verbose` 绝不触发宿主引导开关；
+  - `CommandEngine`（`System.CommandLine` 2.0）将 `--` 之后全部 token（含宿主保留选项、未知参数及嵌套 `--`）原样传递至目标命令执行体（`[Command(AllowUnmatchedTokens = true)]` 对应 `ICommandContext.UnmatchedTokens`，或末尾变长 `[Argument]` 集合），绝不触发宿主帮助或版本截胡；`--` 之前的宿主全局选项（如 `dotrack <cmd> --output json -- --help`）仍正常生效。
+- **标准输入、原始二进制流与显式刷新（`ICommandStreams` / `IOutputWriter.Flush()`）**：
+  - `DotRack.Abstractions.Output.ICommandStreams` 提供 `StandardInput`（`TextReader`）、重定向探测（`IsInputRedirected` / `IsOutputRedirected` / `IsErrorRedirected`）及原始字节流（`OpenStandardInput()` / `OpenStandardOutput()` / `OpenStandardError()`），同时暴露于 `ICommandContext.Streams` 并注册于 DI；
+  - `IOutputWriter.Flush()` 显式刷新 `StandardOutput` 与 `StandardError`，用于长驻/流式输出以及在同一调用内从文本输出切换至原始二进制流写入前防止缓冲错序（同一调用建议文本与原始流二选一，避免交错读取 `StandardInput` 与 `OpenStandardInput()`）；
+  - 默认运行态使用 `ConsoleCommandStreams`；当测试或白标宿主通过 `DotRackHostBuilder.UseStandardInput(...)` / `UseStandardStreams(...)` / `UseStandardOutput(...)` / `UseStandardError(...)` 注入自定义流/writer 时自动启用 `InjectedCommandStreams` 桥接，绝不回退泄露至进程全局 `Console`。
 - **校验与精确归因**：执行前运行 `Validator.ValidateObject(command, context, validateAllProperties: true)`，原生触发 `DataAnnotations` 与 `IValidatableObject` 跨字段组合校验，错误消息精准归因到命令名与参数/选项名。
 
 ### 3.4 三阶段路由与懒加载协同
@@ -177,7 +184,7 @@ args ─► Stage 0（启动早解析）
 
 - **抽象版本下界**：`DotRack.Abstractions` 在 `net8.0` 与 `net10.0` 目标均以 `Microsoft.Extensions.*.Abstractions` / `Primitives` **`8.0.x`** 为最低 LTS 契约下界。基于 .NET 强签名程序集向上兼容机制，`net10.0` 宿主加载的 `10.0.x` 抽象可安全承接针对 `net8.0` 编译的插件，而 `net8.0` 宿主不会被强加 10.x 传递依赖。
 - **API 兼容判定**：
-  - `0.x` 孵化阶段：要求 `plugin.hostApiVersion` 与宿主 `HostApiVersion` 的 `Major.Minor` 严格一致（如 `0.1` 仅兼容 `0.1`）；
+  - `0.x` 孵化阶段：要求 `plugin.hostApiVersion` 与宿主 `HostApiVersion` 的 `Major.Minor` 严格一致（当前 `HostApiVersion.Current` 为 `0.2`，`0.2` 仅兼容 `0.2`）；
   - `1.0+` 正式阶段：遵循 SemVer，要求 `Major` 一致且 `host.ApiVersion >= plugin.hostApiVersion`；
   - 不兼容插件在 `plugin install` 阶段直接拒绝，运行期在创建 ALC 前即拦截并标记为 `degraded (incompatible-api)`。
 - **故障降级隔离**：单插件缺失文件、Manifest 损坏、校验和不匹配、API 不兼容或初始化抛异常，仅将该插件状态标记为 `degraded` 并记录诊断原因，绝不阻断宿主启动、`plugin uninstall`、`doctor` 及其他健康插件执行。
@@ -230,8 +237,8 @@ args ─► Stage 0（启动早解析）
   "displayName": "My Plugin",
   "description": "Example DotRack plugin.",
   "authors": ["Acme Team"],
-  "hostApiVersion": "0.1",
-  "minHostVersion": "0.0.1",
+  "hostApiVersion": "0.2",
+  "minHostVersion": "0.0.2",
   "targets": {
     "net8.0": {
       "assembly": "dotrack/net8.0/Acme.Tools.MyPlugin.dll",
@@ -297,6 +304,16 @@ args ─► Stage 0（启动早解析）
    - **macOS / Linux**：优先系统 Keychain / Secret Service；无头容器或 SSH 环境自动提示改用 `env:`，仅在用户显式指定 `--store-password-in-clear-text` 时写入 `<ConfigDir>/credentials.json` 并强制设置 POSIX `0600` 权限（启动读取时若权限过宽，向 `stderr` 发出安全警告）。
 5. **标准 `nuget.config` 回退**：仅在启用 `nuget.config` 兼容模式时生效。
 
+### 6.4 插件作用域隔离机密存储（`ISecretStore`，已实现）
+
+为避免业务插件在 `config.json` 中明文存放敏感凭据，同时防止插件接触宿主 NuGet 源凭据，`DotRack.Abstractions.Security` 提供纯契约 `ISecretStore`（`SetSecret` / `TryGetSecret` / `DeleteSecret` / `ListKeys`）、`SecretStoreOptions` 与 `SecretStoreException`，并同时通过 `ICommandContext.Secrets` 与 DI 单例向命令开放：
+
+- **物理隔离与防路径遍历**：`DotRack.Core` 默认实现 `CrossPlatformSecretStore` 按 `<ConfigDir>/secrets/<scope>.json` 独立落盘，与宿主 NuGet 源 `<ConfigDir>/credentials.json` 及明文 `config.json` 严格物理隔离；`scope` 强制校验 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` 且拒绝 `..` 与路径分隔符，归一化为小写。
+- **跨平台保护语义**：
+  - **Windows**：使用 DPAPI（`ProtectedData`，`DataProtectionScope.CurrentUser`）加密后原子写入；
+  - **macOS / Linux**：优先经由可注入的 `ISecretKeyring` 存取；当运行环境无可用 Keyring（含无头容器 / CI）时默认抛出 `SecretStoreException` 拒绝静默明文落盘，仅在调用方显式传入 `SecretStoreOptions { AllowClearTextFallback = true }` 时原子写入 POSIX `0600` 权限文件；读取时若检测到权限过宽，向 `stderr` 输出 `chmod 600` 安全告警。
+- **可注入替换**：白标宿主与测试可通过 `DotRackHostBuilder.UseSecretStore(ISecretStore)` 替换默认实现。
+
 ## 7. 宿主路径抽象与 5 层分层配置
 
 ### 7.1 `IHostPaths` 跨平台路径策略
@@ -326,6 +343,8 @@ args ─► Stage 0（启动早解析）
 
 内置 `config` 子命令：`get <key>`、`set <key> <value>`（支持批量 `k=v` 或键值对）、`unset <key>`、`list`（支持 `--show-source`、`--output text|json`、`--format table|env`）、`reset`、`path`。`config get` 与 `config list` 已对敏感键（`token`/`password`/`passwd`/`secret`/`apikey`/`connectionstring`/`privatekey`/`credential` 与独立词段 `pat`）默认输出固定掩码 `********`，并提供 `--reveal` 明文查看开关。
 
+**日志级别配置（`logging:level`）**：`DotRackHostBuilder` 从合并配置读取 `logging:level`（环境变量 `DOTRACK_LOGGING__LEVEL`，白标宿主对应 `<PREFIX>LOGGING__LEVEL`），控制 `StderrLoggerProvider` 最低日志级别。默认值为 `Warning`，支持 `Trace`、`Debug`、`Information`、`Warning`、`Error`、`Critical`、`None`（大小写不敏感，拒绝纯数字）。非法值直接报错并返回退出码 `2`（`doctor` 诊断命令回退至 `Warning` 容错）。启用 `--verbose` 时保证最低级别不高于 `Debug`，同时不降级显式配置的 `Trace`。全部日志严格输出至 `stderr` 且每行写入后即时 `Flush()`，确保 `--output json` 管道纯净与长驻进程实时日志观测。
+
 ## 8. 工程基线与验证策略
 
 - **`global.json` 基线**：已固定 `"version": "10.0.100"` 配合 `"rollForward": "latestFeature"`，保证 `.NET 10` SDK 构建 `net8.0;net10.0` 双目标。
@@ -339,4 +358,4 @@ dotnet test DotRack.sln
 
 - **契约与 E2E 保障**：
   - `DotRack.Abstractions.Tests` 反射断言零解析库/NuGet 引用；
-  - `DotRack.Host.Tests` 同时针对 `net8.0` 与 `net10.0` 编译产物拉起真实子进程，验证退出码 `0`/`1`/`2`/`130`、`--output json` 管道纯净度（无日志污染 `stdout`）及 `--no-plugin` 早解析拦截。
+  - `DotRack.Host.Tests` 同时针对 `net8.0` 与 `net10.0` 编译产物拉起真实子进程，验证退出码 `0`/`1`/`2`/`130` 与任意 `0–255` 自定义退出码透传、`ICommandStreams` 原始二进制 `stdin`→`stdout`/`stderr` 无损透传、`--` 参数透传、`DOTRACK_LOGGING__LEVEL` 与 `--output json` 管道纯净度、跨进程隔离插件 `ISecretStore` 持久化及 `--no-plugin` 早解析拦截。

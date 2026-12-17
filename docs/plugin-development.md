@@ -10,14 +10,14 @@
 dotrack plugin init Acme.EchoPlugin \
   --dir ./Acme.EchoPlugin \
   --command echo-msg \
-  --sdk-version 0.0.1
+  --sdk-version 0.0.2
 ```
 
 常用选项：
 
 - `--dir` / `--output-dir <dir>`：目标生成目录（默认 `./<name>`，避免与全局 `--output text|json` 冲突）
 - `--command <name>`：顶层命令名（不得使用宿主保留名 `version`/`config`/`source`/`plugin`/`doctor`/`completion`/`__complete`/`help`）
-- `--sdk-version <version>`：`DotRack.Sdk` NuGet 包版本（默认跟随当前 DotRack 宿主版本，如 `0.0.1`）
+- `--sdk-version <version>`：`DotRack.Sdk` NuGet 包版本（默认跟随当前 DotRack 宿主版本 `0.0.2`，对应 `HostApiVersion 0.2`）
 - `--force`：允许覆盖目标目录已有文件
 
 生成的 `.csproj` 只需引用 `DotRack.Sdk`（自动传递 `DotRack.Abstractions` 并激活 MSBuild 打包与静态扫描）：
@@ -36,7 +36,7 @@ dotrack plugin init Acme.EchoPlugin \
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" Version="0.0.1" />
+    <PackageReference Include="DotRack.Sdk" Version="0.0.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -136,16 +136,88 @@ public sealed class EchoCommand(EchoFormatter formatter) : CommandBase, IValidat
 }
 ```
 
-### 3.2 流隔离、校验与标准退出码
+### 3.2 流隔离、校验、日志级别与退出码
 
-- **`stdout` vs `stderr`**：业务结果一律经 `context.Output.WriteResultLine(...)` / `WriteJson(...)` 写入 `stdout`；警告、错误与 `ILogger<T>` 诊断一律走 `stderr`，确保 `--output json` 管道输出绝对纯净。
+- **`stdout` vs `stderr` 与即时刷新**：业务结果一律经 `context.Output.WriteResultLine(...)` / `WriteJson(...)` 写入 `stdout`；警告、错误与 `ILogger<T>` 诊断一律走 `stderr`，确保 `--output json` 管道输出绝对纯净。长驻或流式输出命令可显式调用 `context.Output.Flush()` 同步刷新 `StandardOutput` 与 `StandardError`。
+- **可配 `stderr` 日志级别（`logging:level`）**：宿主默认最低日志级别为 `Warning`；用户可通过配置键 `logging:level` 或环境变量 `DOTRACK_LOGGING__LEVEL` 调整（支持 `Trace`、`Debug`、`Information`、`Warning`、`Error`、`Critical`、`None`；非法值返回退出码 `2`）。启用 `--verbose` 时最低级别保证不高于 `Debug`（且不会降级显式配置的 `Trace`）。所有 `ILogger` 行写入 `stderr` 后自动 `Flush()`，不污染 `stdout`。
 - **参数校验**：执行前自动运行 `DataAnnotations` 与 `IValidatableObject`；业务侧也可抛出 `CommandUsageException` 明确归因用法错误。
-- **标准退出码**：
+- **退出码契约**：
   - `ExitCodes.Success` (`0`)：正常完成
-  - `ExitCodes.RuntimeError` (`1`)：运行期错误
+  - `ExitCodes.RuntimeError` (`1`)：运行期未捕获异常或一般错误
   - `ExitCodes.UsageError` (`2`)：参数解析、类型转换、校验或 `CommandUsageException`
-  - `ExitCodes.Cancelled` (`130`)：`CancellationToken` / `Ctrl+C` / `SIGINT` 取消中断
+  - `ExitCodes.Cancelled` (`130`)：未捕获的 `OperationCanceledException` / `Ctrl+C` / `SIGINT` / `SIGTERM` 取消中断
+  - **任意 `0–255` 自定义退出码透传**：包装/转发型命令可直接从 `ExecuteAsync` 返回被调用工具的退出码（如 `42`、`127`、`255`），宿主原样传播至 OS 进程退出码；捕获取消信号做优雅收尾后，也可显式返回目标退出码或重新抛出 `OperationCanceledException`（映射为 `130`）。
 - **子命令局部遮蔽 `--output`**：宿主全局选项不占用任何单字母短选项；若子命令需声明 `-o|--output <file>`（例如下载文件），局部 `--output` 自动优先且用户仍可用 `--output-format json` 控制输出格式。
+
+### 3.3 标准输入与原始二进制流（`ICommandStreams`）
+
+需要读取管道 `stdin` 或收发原始二进制数据（含 `\0` 及非 UTF-8 字节）时，通过 `context.Streams`（或构造函数注入 `ICommandStreams`）访问，**切勿直接调用静态 `Console.In` / `Console.OpenStandard*`**，以保持单元测试与白标宿主零控制台静态耦合：
+
+```csharp
+using DotRack.Abstractions.Commands;
+
+[Command("pipe", Description = "Copy raw binary stdin to stdout.")]
+public sealed class PipeCommand : CommandBase
+{
+    public override async Task<int> ExecuteAsync(ICommandContext context, CancellationToken cancellationToken = default)
+    {
+        // 若此前写入过文本输出，切换至原始二进制流前必须先刷新，避免缓冲错序
+        context.Output.Flush();
+
+        using var input = context.Streams.OpenStandardInput();
+        using var output = context.Streams.OpenStandardOutput();
+        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Success;
+    }
+}
+```
+
+使用约定：
+
+- 重定向探测：`context.Streams.IsInputRedirected`、`IsOutputRedirected`、`IsErrorRedirected`；文本标准输入使用 `context.Streams.StandardInput`。
+- **文本与原始流混用约定**：同一命令调用中建议“文本输出（`context.Output`）与原始二进制流（`OpenStandardOutput()` / `OpenStandardError()`）二选一”；若必须先写文本再写原始字节流，切换前务必调用 `context.Output.Flush()`。同样，不要在同一调用中交错读取 `StandardInput` 与 `OpenStandardInput()`。
+
+### 3.4 `--` 参数透传契约
+
+包装或远程转发类命令可在命令行使用 `--` 分隔宿主/插件参数与透传目标参数：
+
+```bash
+dotrack run-proxy --output json -t env-a -- --help -h --version --output yaml --no-plugin -- nested
+```
+
+- `--` 之前的宿主全局选项（如 `--output json`、`--profile`、`--verbose`）与命令自身选项（如 `-t env-a`）照常生效；
+- `--` 之后的全部 token（包括 `--help`、`-h`、`--version`、`--output`、`--profile`、`--verbose`、`--no-plugin`、未知选项及内嵌 `--`）均不会被 Stage 0 或命令引擎拦截，而是原样透传给命令执行体；
+- 命令可通过两种方式接收透传 token：
+  1. 在特性上声明 `[Command("run-proxy", AllowUnmatchedTokens = true)]`，并在执行体读取 `context.UnmatchedTokens`；
+  2. 声明末尾变长位置参数（如 `[Argument(0, "args")] public string[] Args { get; set; } = [];`）。
+
+### 3.5 作用域隔离机密存储（`ISecretStore`）
+
+业务插件严禁将 Token、密码等敏感凭据明文写入 `config.json`。通过 `context.Secrets`（或构造函数注入 `ISecretStore`）即可复用 DotRack 跨平台机密存储能力：
+
+```csharp
+using DotRack.Abstractions.Commands;
+using DotRack.Abstractions.Security;
+
+const string scope = "acme.echo-plugin";
+context.Secrets.SetSecret(scope, "api-token", tokenValue, new SecretStoreOptions
+{
+    // 无头 Linux/容器缺少可用 Keyring 时默认抛 SecretStoreException 拒绝静默明文落盘；
+    // 仅在用户显式同意时才设为 true，以 POSIX 0600 原子落盘
+    AllowClearTextFallback = allowClearTextFallback,
+});
+
+var token = context.Secrets.TryGetSecret(scope, "api-token");
+var keys = context.Secrets.ListKeys(scope);
+context.Secrets.DeleteSecret(scope, "api-token");
+```
+
+安全边界与约束：
+
+- **独立作用域目录**：持久化位于 `<ConfigDir>/secrets/<scope>.json`，与宿主 NuGet 源 `<ConfigDir>/credentials.json` 严格物理隔离；
+- **`scope` 命名规则**：仅允许 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` 且禁止包含 `..` 或路径分隔符（自动归一化为小写），推荐使用插件包 ID 或固定插件前缀；
+- **跨平台保护与异常处理**：Windows 使用当前用户 DPAPI 加密；非 Windows 优先使用宿主注入的 `ISecretKeyring`，无可用 Keyring 时默认抛出 `SecretStoreException`，调用方应向用户提示优先使用环境变量或在明确确认后开启 `AllowClearTextFallback = true`（POSIX `0600` 原子写入，读取权限过宽时自动向 `stderr` 告警）。
 
 ## 4. 依赖隔离与 5 程序集共享白名单
 
@@ -200,5 +272,6 @@ dotnet pack ./Acme.EchoPlugin/Acme.EchoPlugin.csproj -c Release -o ./artifacts
 ## 7. 双目标发布与版本兼容建议
 
 - 推荐在 `.csproj` 中保持 `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`，确保 `.NET 8` 与 `.NET 10` 宿主均能命中原生目标；
+- 当前 DotRack `0.0.2` 对应 `HostApiVersion 0.2`（`0.x` 孵化阶段按 `Major.Minor` 严格匹配，请使用 `DotRack.Sdk 0.0.2` 构建插件）；
 - 仅面向 `net8.0` 的插件也可在 `net10.0` 宿主上自动回退运行；仅面向 `net10.0` 的插件在 `net8.0` 宿主安装或加载时会被明确拦截并提示需 `.NET 10` 运行时；
 - 参考完整最小示例：[samples/MinimalPlugin](../samples/MinimalPlugin/README.md)。
