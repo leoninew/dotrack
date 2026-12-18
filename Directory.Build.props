@@ -10,7 +10,7 @@
     <Deterministic>true</Deterministic>
 
     <VersionPrefix>0.0.2</VersionPrefix>
-    <Authors>DotRack</Authors>
+    <Authors>Dotrack</Authors>
     <Copyright>Copyright (c) 2026 leoninew</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/leoninew/dotrack</PackageProjectUrl>

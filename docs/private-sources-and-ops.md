@@ -1,10 +1,10 @@
-# DotRack 私有源、配置与运维指南
+# Dotrack 私有源、配置与运维指南
 
 本手册面向团队运维与终端用户，覆盖私有 NuGet 源管理、5 级跨平台凭据体系、插件安装/升级/回滚、5 层多 Profile 分层配置与脱敏、Shell 自动补全、白标宿主嵌入及 `doctor` 全链路排障。
 
 ## 1. NuGet 源管理（`dotrack source`）
 
-DotRack 在 `<ConfigDir>/sources.json` 中维护独立的受管源列表。首次运行时自动初始化默认公有源 `nuget.org`（`https://api.nuget.org/v3/index.json`），支持随时禁用或删除（删除后不会重复回种）。
+Dotrack 在 `<ConfigDir>/sources.json` 中维护独立的受管源列表。首次运行时自动初始化默认公有源 `nuget.org`（`https://api.nuget.org/v3/index.json`），支持随时禁用或删除（删除后不会重复回种）。
 
 ```bash
 # 查看已配置源（不回显任何明文凭据；可加 --nuget-config 合并展示 opt-in 源）
@@ -184,4 +184,4 @@ dotrack --no-plugin doctor --skip-network
 
 ## 7. 白标自定义宿主嵌入
 
-外部团队可直接引用 `DotRack.Core` 与 `DotRack.Plugins`（`0.0.2` / `HostApiVersion 0.2`），通过 `DotRackHostBuilder` 自定义应用名、命令名、环境变量前缀（如 `AcmeCli` / `acme` / `ACME_`），按需注入 `UseStandardInput` / `UseStandardStreams` / `UseSecretStore` 等扩展点，复用全套配置、源管理、插件运行时、`doctor` 与 Shell 补全。参见可运行示例 [samples/WhiteLabelHost](../samples/WhiteLabelHost/README.md)。
+外部团队可直接引用 `Dotrack.Core` 与 `Dotrack.Plugins`（`0.0.2` / `HostApiVersion 0.2`），通过 `DotrackHostBuilder` 自定义应用名、命令名、环境变量前缀（如 `AcmeCli` / `acme` / `ACME_`），按需注入 `UseStandardInput` / `UseStandardStreams` / `UseSecretStore` 等扩展点，复用全套配置、源管理、插件运行时、`doctor` 与 Shell 补全。参见可运行示例 [samples/WhiteLabelHost](../samples/WhiteLabelHost/README.md)。

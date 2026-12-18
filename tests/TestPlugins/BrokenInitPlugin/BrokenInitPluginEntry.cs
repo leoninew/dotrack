@@ -1,10 +1,10 @@
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Plugins;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Plugins;
 
-namespace DotRack.TestPlugins.BrokenInit;
+namespace Dotrack.TestPlugins.BrokenInit;
 
-[PluginMetadata("DotRack.TestPlugins.BrokenInit", DisplayName = "Broken Init Plugin")]
-public sealed class BrokenInitPluginEntry : IDotRackPlugin
+[PluginMetadata("Dotrack.TestPlugins.BrokenInit", DisplayName = "Broken Init Plugin")]
+public sealed class BrokenInitPluginEntry : IDotrackPlugin
 {
     public void Configure(IPluginBuilder builder)
     {

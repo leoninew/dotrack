@@ -1,8 +1,8 @@
-# DotRack
+# Dotrack
 
 基于现代 .NET（双 LTS：`net8.0` 与 `net10.0`）的模块化、插件化 CLI 平台底座。
 
-DotRack 提供统一的命令行宿主（`dotrack` 全局工具及可嵌入白标底座）、声明式命令开发与打包 SDK、基于 `NuGet.Protocol` 的公有/私有源分发体系、`AssemblyLoadContext` 依赖隔离按需懒加载运行时、多 Profile 分层配置、Shell 自动补全与 `doctor` 全链路诊断。本仓库仅承载平台底座、`tests/` 契约假插件与 `samples/` 最小示例，不包含任何具体业务插件。
+Dotrack 提供统一的命令行宿主（`dotrack` 全局工具及可嵌入白标底座）、声明式命令开发与打包 SDK、基于 `NuGet.Protocol` 的公有/私有源分发体系、`AssemblyLoadContext` 依赖隔离按需懒加载运行时、多 Profile 分层配置、Shell 自动补全与 `doctor` 全链路诊断。本仓库仅承载平台底座、`tests/` 契约假插件与 `samples/` 最小示例，不包含任何具体业务插件。
 
 ## 一行安装 `dotrack`（免装 `.NET SDK`）
 
@@ -38,18 +38,18 @@ irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.p
 
 > 开发者可选方式：若本机已安装 .NET 8/10 SDK，亦可通过 NuGet.org 全局工具安装：
 > ```bash
-> dotnet tool install -g DotRack.Host
+> dotnet tool install -g Dotrack.Host
 > ```
 
 ## 5 包架构一览
 
 | NuGet 包 | 定位 | 依赖关系 | 目标框架 |
 | --- | --- | --- | --- |
-| `DotRack.Abstractions` | 极简稳定公共契约（`HostApiVersion 0.2`：命令、输出、`ICommandStreams`、`ISecretStore`、插件、宿主元数据；零解析库与零 NuGet 依赖） | 仅 `Microsoft.Extensions.{DI,Configuration,Logging}.Abstractions` (`8.0.x`) | `net8.0;net10.0` |
-| `DotRack.Core` | 命令引擎（内封 `System.CommandLine` 2.0，支持 `--` 透传）、标准流、5 层多 Profile 配置与 `logging:level`、跨平台 `ISecretStore`、脱敏、Shell 补全与 `DotRackHostBuilder` | `DotRack.Abstractions` | `net8.0;net10.0` |
-| `DotRack.Plugins` | Manifest Schema v1、原生 ALC 懒加载运行时、`NuGet.Protocol` 私有源客户端、跨平台凭据、脚手架与 `doctor` | `DotRack.Abstractions`（严禁反向依赖 `Core`/`Host`/`Sdk`） | `net8.0;net10.0` |
-| `DotRack.Sdk` | 插件自动打包 MSBuild `.props`/`.targets`（默认 `HostApiVersion 0.2` / `0.0.2`）与 `MetadataLoadContext` 只读静态扫描 Task | `DotRack.Abstractions`（不污染插件运行输出） | `net8.0;net10.0` |
-| `DotRack.Host` | 官方 `dotrack` `dotnet tool` 极薄入口与 `Ctrl+C`/`SIGINT` → `130` 信号桥接 | `DotRack.Core` + `DotRack.Plugins` | `net8.0;net10.0` |
+| `Dotrack.Abstractions` | 极简稳定公共契约（`HostApiVersion 0.2`：命令、输出、`ICommandStreams`、`ISecretStore`、插件、宿主元数据；零解析库与零 NuGet 依赖） | 仅 `Microsoft.Extensions.{DI,Configuration,Logging}.Abstractions` (`8.0.x`) | `net8.0;net10.0` |
+| `Dotrack.Core` | 命令引擎（内封 `System.CommandLine` 2.0，支持 `--` 透传）、标准流、5 层多 Profile 配置与 `logging:level`、跨平台 `ISecretStore`、脱敏、Shell 补全与 `DotrackHostBuilder` | `Dotrack.Abstractions` | `net8.0;net10.0` |
+| `Dotrack.Plugins` | Manifest Schema v1、原生 ALC 懒加载运行时、`NuGet.Protocol` 私有源客户端、跨平台凭据、脚手架与 `doctor` | `Dotrack.Abstractions`（严禁反向依赖 `Core`/`Host`/`Sdk`） | `net8.0;net10.0` |
+| `Dotrack.Sdk` | 插件自动打包 MSBuild `.props`/`.targets`（默认 `HostApiVersion 0.2` / `0.0.2`）与 `MetadataLoadContext` 只读静态扫描 Task | `Dotrack.Abstractions`（不污染插件运行输出） | `net8.0;net10.0` |
+| `Dotrack.Host` | 官方 `dotrack` `dotnet tool` 极薄入口与 `Ctrl+C`/`SIGINT` → `130` 信号桥接 | `Dotrack.Core` + `Dotrack.Plugins` | `net8.0;net10.0` |
 
 ## 环境要求
 
@@ -65,7 +65,7 @@ irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.p
 bash scripts/pack-release.sh --output ./artifacts/feed
 
 # 2. 在独立目录安装 dotrack CLI 工具
-dotnet tool install DotRack.Host \
+dotnet tool install Dotrack.Host \
   --tool-path ./artifacts/tools \
   --add-source ./artifacts/feed \
   --version 0.0.2
@@ -78,7 +78,7 @@ dotrack plugin init Acme.HelloPlugin \
   --dir ./artifacts/Acme.HelloPlugin \
   --command hello-demo
 
-# 4. 打包新插件至本地目录源（通过本地 feed 解析 DotRack.Sdk）
+# 4. 打包新插件至本地目录源（通过本地 feed 解析 Dotrack.Sdk）
 dotnet pack ./artifacts/Acme.HelloPlugin/Acme.HelloPlugin.csproj \
   -c Release \
   -o ./artifacts/plugin-feed \
@@ -90,8 +90,8 @@ dotrack source add local-plugins ./artifacts/plugin-feed
 dotrack plugin install Acme.HelloPlugin --source local-plugins
 
 # 6. 执行插件命令（text 与纯净 json 输出）并运行全链路自检
-dotrack hello-demo DotRack
-dotrack hello-demo DotRack --output json
+dotrack hello-demo Dotrack
+dotrack hello-demo Dotrack --output json
 dotrack doctor --skip-network --output json
 ```
 
@@ -116,10 +116,10 @@ bash scripts/verify-e2e.sh
 
 ## 仓库目录与导航
 
-- `src/`：5 个核心项目源码（`DotRack.Abstractions`、`DotRack.Core`、`DotRack.Plugins`、`DotRack.Sdk`、`DotRack.Host`）
-- `tests/`：4 套双目标测试项目与 `tests/TestPlugins/` 契约假插件（假插件不纳入 `DotRack.sln`，绝不随主包发布）
-- `samples/`（通过独立解决方案 [samples/DotRack.Samples.sln](samples/README.md) 统一管理，不混入主发行包）：
-  - [samples/MinimalPlugin](samples/MinimalPlugin/README.md)：最小双目标插件示例（DI、配置、`text|json` 与 `DotRack.Sdk` 自动打包）
+- `src/`：5 个核心项目源码（`Dotrack.Abstractions`、`Dotrack.Core`、`Dotrack.Plugins`、`Dotrack.Sdk`、`Dotrack.Host`）
+- `tests/`：4 套双目标测试项目与 `tests/TestPlugins/` 契约假插件（假插件不纳入 `Dotrack.sln`，绝不随主包发布）
+- `samples/`（通过独立解决方案 [samples/Dotrack.Samples.sln](samples/README.md) 统一管理，不混入主发行包）：
+  - [samples/MinimalPlugin](samples/MinimalPlugin/README.md)：最小双目标插件示例（DI、配置、`text|json` 与 `Dotrack.Sdk` 自动打包）
   - [samples/WhiteLabelHost](samples/WhiteLabelHost/README.md)：自定义品牌白标宿主示例（`AcmeCli` / `acme` / `ACME_`）
 - `scripts/`：
   - `scripts/publish-host-binaries.sh`：6 平台（`linux/win/osx` × `x64/arm64`）自包含单文件宿主发布打包与 `checksums.txt` 生成脚本
@@ -136,5 +136,5 @@ bash scripts/verify-e2e.sh
 
 ## 当前状态与范围边界
 
-- **已实现（M1–M4 及 `v0.0.2` / `HostApiVersion 0.2` 底座增强全部交付并通过双目标验收）**：5 包分层架构、`DotRack.Core` 命令引擎（含 `--` 参数透传、可注入 `ICommandStreams`、`IOutputWriter.Flush()`、分层 `logging:level`、作用域隔离 `ISecretStore` 与 5 层配置脱敏）、`DotRack.Sdk` 自动打包与静态扫描、`DotRack.Plugins` 隔离运行时与 `NuGet.Protocol` 私有源全生命周期、`doctor` 全链路自检、PowerShell/Bash/Zsh 自动补全、`plugin init` 脚手架、`samples/` 双目标示例及打包/CI 基线。
+- **已实现（M1–M4 及 `v0.0.2` / `HostApiVersion 0.2` 底座增强全部交付并通过双目标验收）**：5 包分层架构、`Dotrack.Core` 命令引擎（含 `--` 参数透传、可注入 `ICommandStreams`、`IOutputWriter.Flush()`、分层 `logging:level`、作用域隔离 `ISecretStore` 与 5 层配置脱敏）、`Dotrack.Sdk` 自动打包与静态扫描、`Dotrack.Plugins` 隔离运行时与 `NuGet.Protocol` 私有源全生命周期、`doctor` 全链路自检、PowerShell/Bash/Zsh 自动补全、`plugin init` 脚手架、`samples/` 双目标示例及打包/CI 基线。
 - **明确非目标（Non-Goals）**：本仓库不包含任何业务插件，不构建 Web 插件市场或服务端控制面，不做跨语言进程外插件协议、后台静默自更新或 OS 级进程沙箱。

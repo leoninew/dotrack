@@ -1,6 +1,6 @@
 # 前代原型复盘：`devcloud-cli` 与 `pomelo-cli`
 
-本文档汇总 `DotRack` 立项前对两代归档原型源码的调研实证，作为架构决策与防踩坑依据。
+本文档汇总 `Dotrack` 立项前对两代归档原型源码的调研实证，作为架构决策与防踩坑依据。
 
 - 一代原型：`<archive>/devcloud-cli`
 - 二代尝试：`<archive>/pomelo-cli`
@@ -34,13 +34,13 @@
 2. **手工 MSBuild 打包 Hack 导致复杂依赖失效**：插件 `.csproj` 需拷贝数十行 `AddPackDependencies` 目标把 `RuntimeCopyLocalItems` 塞入 `_PackageFiles`，丢失 `.deps.json` 与原生/运行时资产，致使 `Refit` 等库不可用（其 README 明确记录为已知问题）。
 3. **运行期与产品化仍不完整**：继续使用 `PreferSharedTypes=true` + 全量启动加载；`ConfigCommand` 仅为返回 `0` 的空壳；缺乏命令索引懒加载、故障隔离与端到端契约测试。
 
-## 3. DotRack 的根治映射
+## 3. Dotrack 的根治映射
 
-| 历史痛点 | DotRack 对应方案 |
+| 历史痛点 | Dotrack 对应方案 |
 | --- | --- |
 | 虚拟 `Plugin.csproj` + `dotnet` 子进程 | `NuGet.Protocol` 原生客户端 + `plugins.json` 注册表 + 原子事务安装 |
-| 手写 `.nuspec` / MSBuild Hack 丢 `.deps.json`（Refit 失效） | `DotRack.Sdk` 自动 MSBuild 目标生成 `dotrack-plugin.json` 并打包 `.deps.json` 与运行时/原生资产 |
+| 手写 `.nuspec` / MSBuild Hack 丢 `.deps.json`（Refit 失效） | `Dotrack.Sdk` 自动 MSBuild 目标生成 `dotrack-plugin.json` 并打包 `.deps.json` 与运行时/原生资产 |
 | `PreferSharedTypes=true` 隐式版本冲突 | 原生 `AssemblyLoadContext` + `AssemblyDependencyResolver` + 最小显式共享契约白名单 |
 | 全量加载插件 + 多次 `BuildServiceProvider()` | Manifest 命令索引缓存 + 按需懒加载 + 显式 `IPluginBuilder` 注入 `IConfiguration` |
 | 单插件坏导致宿主瘫痪 / `--no-plugin` 无效 | 启动前早解析 `--no-plugin` + 插件级异常降级隔离（`degraded`） |
-| 公共契约泄露底层解析库 | `DotRack.Abstractions` 零解析器依赖，底层解析器完全封装于 `DotRack.Core` |
+| 公共契约泄露底层解析库 | `Dotrack.Abstractions` 零解析器依赖，底层解析器完全封装于 `Dotrack.Core` |

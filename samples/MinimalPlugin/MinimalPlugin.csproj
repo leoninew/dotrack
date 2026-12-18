@@ -4,16 +4,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-    <PackageId>DotRack.Samples.MinimalPlugin</PackageId>
+    <PackageId>Dotrack.Samples.MinimalPlugin</PackageId>
     <Version>1.0.0</Version>
-    <Description>Minimal dual-target DotRack plugin sample demonstrating DI, configuration, strong-typed arguments, text/json output, and DotRack.Sdk packaging.</Description>
+    <Description>Minimal dual-target Dotrack plugin sample demonstrating DI, configuration, strong-typed arguments, text/json output, and Dotrack.Sdk packaging.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <DotRackSdkVersion Condition="'$(DotRackSdkVersion)' == ''">0.0.2</DotRackSdkVersion>
+    <DotrackSdkVersion Condition="'$(DotrackSdkVersion)' == ''">0.0.2</DotrackSdkVersion>
   </PropertyGroup>
 
-  <!-- In external repositories, consume DotRack.Sdk directly from NuGet.org or your private feed. -->
+  <!-- In external repositories, consume Dotrack.Sdk directly from NuGet.org or your private feed. -->
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" Version="$(DotRackSdkVersion)" />
+    <PackageReference Include="Dotrack.Sdk" Version="$(DotrackSdkVersion)" />
   </ItemGroup>
 
   <ItemGroup>

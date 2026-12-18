@@ -1,6 +1,6 @@
-# DotRack 插件开发手册
+# Dotrack 插件开发手册
 
-本手册面向 DotRack 插件开发者，覆盖从脚手架初始化、声明式命令编写、DI/配置注入、本地直连调试到 `DotRack.Sdk` 自动双目标打包发布的完整流程。所有命令示例与选项均与当前代码实测一致。
+本手册面向 Dotrack 插件开发者，覆盖从脚手架初始化、声明式命令编写、DI/配置注入、本地直连调试到 `Dotrack.Sdk` 自动双目标打包发布的完整流程。所有命令示例与选项均与当前代码实测一致。
 
 ## 1. 快速初始化插件工程
 
@@ -17,10 +17,10 @@ dotrack plugin init Acme.EchoPlugin \
 
 - `--dir` / `--output-dir <dir>`：目标生成目录（默认 `./<name>`，避免与全局 `--output text|json` 冲突）
 - `--command <name>`：顶层命令名（不得使用宿主保留名 `version`/`config`/`source`/`plugin`/`doctor`/`completion`/`__complete`/`help`）
-- `--sdk-version <version>`：`DotRack.Sdk` NuGet 包版本（默认跟随当前 DotRack 宿主版本 `0.0.2`，对应 `HostApiVersion 0.2`）
+- `--sdk-version <version>`：`Dotrack.Sdk` NuGet 包版本（默认跟随当前 Dotrack 宿主版本 `0.0.2`，对应 `HostApiVersion 0.2`）
 - `--force`：允许覆盖目标目录已有文件
 
-生成的 `.csproj` 只需引用 `DotRack.Sdk`（自动传递 `DotRack.Abstractions` 并激活 MSBuild 打包与静态扫描）：
+生成的 `.csproj` 只需引用 `Dotrack.Sdk`（自动传递 `Dotrack.Abstractions` 并激活 MSBuild 打包与静态扫描）：
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -30,13 +30,13 @@ dotrack plugin init Acme.EchoPlugin \
     <ImplicitUsings>enable</ImplicitUsings>
     <PackageId>Acme.EchoPlugin</PackageId>
     <Version>0.1.0</Version>
-    <Description>DotRack plugin 'Acme.EchoPlugin'.</Description>
+    <Description>Dotrack plugin 'Acme.EchoPlugin'.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" Version="0.0.2" />
+    <PackageReference Include="Dotrack.Sdk" Version="0.0.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -45,18 +45,18 @@ dotrack plugin init Acme.EchoPlugin \
 </Project>
 ```
 
-## 2. 编写插件入口（`IDotRackPlugin`）
+## 2. 编写插件入口（`IDotrackPlugin`）
 
-每个插件程序集**必须且只能公开恰好一个**非抽象 `IDotRackPlugin` 实现，并用 `[PluginMetadata]` 标注元数据：
+每个插件程序集**必须且只能公开恰好一个**非抽象 `IDotrackPlugin` 实现，并用 `[PluginMetadata]` 标注元数据：
 
 ```csharp
-using DotRack.Abstractions.Plugins;
+using Dotrack.Abstractions.Plugins;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Acme.EchoPlugin;
 
 [PluginMetadata("Acme.EchoPlugin", DisplayName = "Echo Plugin", Description = "Echo messages.")]
-public sealed class EchoPlugin : IDotRackPlugin
+public sealed class EchoPlugin : IDotrackPlugin
 {
     public void Configure(IPluginBuilder builder)
     {
@@ -73,7 +73,7 @@ public sealed class EchoPlugin : IDotRackPlugin
 关键红线：
 
 - **禁止提前 `BuildServiceProvider()`**：宿主在收集完所有服务注册后统一单次构建 DI 容器，插件可在命令构造函数中直接注入已注册服务、`IConfiguration`、`ILogger<T>` 等。
-- **禁止引用宿主内部包**：插件只能依赖 `DotRack.Abstractions`，严禁引用 `DotRack.Core`、`DotRack.Plugins` 或 `DotRack.Host`（构建/打包期 `DOTRACK001` 会自动阻断）。
+- **禁止引用宿主内部包**：插件只能依赖 `Dotrack.Abstractions`，严禁引用 `Dotrack.Core`、`Dotrack.Plugins` 或 `Dotrack.Host`（构建/打包期 `DOTRACK001` 会自动阻断）。
 
 ## 3. 声明式命令、参数与多级命令树
 
@@ -85,8 +85,8 @@ public sealed class EchoPlugin : IDotRackPlugin
 
 ```csharp
 using System.ComponentModel.DataAnnotations;
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Output;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Output;
 
 namespace Acme.EchoPlugin;
 
@@ -154,7 +154,7 @@ public sealed class EchoCommand(EchoFormatter formatter) : CommandBase, IValidat
 需要读取管道 `stdin` 或收发原始二进制数据（含 `\0` 及非 UTF-8 字节）时，通过 `context.Streams`（或构造函数注入 `ICommandStreams`）访问，**切勿直接调用静态 `Console.In` / `Console.OpenStandard*`**，以保持单元测试与白标宿主零控制台静态耦合：
 
 ```csharp
-using DotRack.Abstractions.Commands;
+using Dotrack.Abstractions.Commands;
 
 [Command("pipe", Description = "Copy raw binary stdin to stdout.")]
 public sealed class PipeCommand : CommandBase
@@ -194,11 +194,11 @@ dotrack run-proxy --output json -t env-a -- --help -h --version --output yaml --
 
 ### 3.5 作用域隔离机密存储（`ISecretStore`）
 
-业务插件严禁将 Token、密码等敏感凭据明文写入 `config.json`。通过 `context.Secrets`（或构造函数注入 `ISecretStore`）即可复用 DotRack 跨平台机密存储能力：
+业务插件严禁将 Token、密码等敏感凭据明文写入 `config.json`。通过 `context.Secrets`（或构造函数注入 `ISecretStore`）即可复用 Dotrack 跨平台机密存储能力：
 
 ```csharp
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Security;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Security;
 
 const string scope = "acme.echo-plugin";
 context.Secrets.SetSecret(scope, "api-token", tokenValue, new SecretStoreOptions
@@ -221,20 +221,20 @@ context.Secrets.DeleteSecret(scope, "api-token");
 
 ## 4. 依赖隔离与 5 程序集共享白名单
 
-DotRack 使用 .NET 原生 `AssemblyLoadContext` + `AssemblyDependencyResolver`（读取插件自身的 `.deps.json`）加载每个插件：
+Dotrack 使用 .NET 原生 `AssemblyLoadContext` + `AssemblyDependencyResolver`（读取插件自身的 `.deps.json`）加载每个插件：
 
 1. **宿主共享白名单（仅 5 个程序集，版本基线 `8.0.x`）**：
-   - `DotRack.Abstractions.dll`
+   - `Dotrack.Abstractions.dll`
    - `Microsoft.Extensions.DependencyInjection.Abstractions.dll`
    - `Microsoft.Extensions.Configuration.Abstractions.dll`
    - `Microsoft.Extensions.Logging.Abstractions.dll`
    - `Microsoft.Extensions.Primitives.dll`
 2. **第三方依赖完全隔离**：插件中引用的 `Refit`（含源生成器接口）、`Newtonsoft.Json`、不同版本驱动库以及 `runtimes/<rid>/native/` 原生库，全部隔离在插件专属 `PluginLoadContext` 中加载，与宿主及其他插件互不冲突。
-3. **`DotRack.Sdk` 自动剥离**：打包时自动从 `dotrack/<tfm>/` 中排除上述 5 个白名单 DLL，同时完整保留其余依赖与 `.deps.json`。
+3. **`Dotrack.Sdk` 自动剥离**：打包时自动从 `dotrack/<tfm>/` 中排除上述 5 个白名单 DLL，同时完整保留其余依赖与 `.deps.json`。
 
 ## 5. 本地开发调试（`plugin link` / `unlink`）
 
-构建插件时，`DotRack.Sdk` 会在每个 TFM 的输出目录自动生成本地 `dotrack-plugin.json`，可直接直连宿主调试而无需每次打包：
+构建插件时，`Dotrack.Sdk` 会在每个 TFM 的输出目录自动生成本地 `dotrack-plugin.json`，可直接直连宿主调试而无需每次打包：
 
 ```bash
 # 1. 构建插件
@@ -252,9 +252,9 @@ dotrack plugin unlink Acme.EchoPlugin
 
 > 提示：修改代码重新 `dotnet build` 后，重新执行 `dotrack plugin link` 可同步更新校验和与命令摘要（若仅更改命令实现未增删顶层命令，也需保持 `dotrack-plugin.json` 的 SHA-256 与磁盘一致，重新构建会自动刷新本地清单）。
 
-## 6. 自动打包与静态扫描错误码（`DotRack.Sdk`）
+## 6. 自动打包与静态扫描错误码（`Dotrack.Sdk`）
 
-执行 `dotnet pack -c Release` 时，`DotRack.Sdk` 会使用 `System.Reflection.MetadataLoadContext` **只读静态扫描**（绝不执行插件代码），自动生成包根 `dotrack-plugin.json`、`<packageType name="DotRackPlugin" />`、`dotrack/<tfm>/` 双目标载荷与确定性 SHA-256 校验和（零 `NU5100`/`NU5128` 警告）：
+执行 `dotnet pack -c Release` 时，`Dotrack.Sdk` 会使用 `System.Reflection.MetadataLoadContext` **只读静态扫描**（绝不执行插件代码），自动生成包根 `dotrack-plugin.json`、`<packageType name="DotrackPlugin" />`、`dotrack/<tfm>/` 双目标载荷与确定性 SHA-256 校验和（零 `NU5100`/`NU5128` 警告）：
 
 ```bash
 dotnet pack ./Acme.EchoPlugin/Acme.EchoPlugin.csproj -c Release -o ./artifacts
@@ -264,14 +264,14 @@ dotnet pack ./Acme.EchoPlugin/Acme.EchoPlugin.csproj -c Release -o ./artifacts
 
 | 错误码 | 含义 | 修复方式 |
 | --- | --- | --- |
-| `DOTRACK001` | 插件误引用了宿主内部程序集（`DotRack.Core`/`Plugins`/`Host`） | 移除内部包引用，仅保留 `DotRack.Sdk` / `DotRack.Abstractions` |
-| `DOTRACK002` | 未找到公开非抽象 `IDotRackPlugin` 入口类 | 添加实现 `IDotRackPlugin` 的 `public` 非抽象类 |
-| `DOTRACK003` | 程序集包含多个 `IDotRackPlugin` 入口类 | 合并为唯一插件入口类 |
+| `DOTRACK001` | 插件误引用了宿主内部程序集（`Dotrack.Core`/`Plugins`/`Host`） | 移除内部包引用，仅保留 `Dotrack.Sdk` / `Dotrack.Abstractions` |
+| `DOTRACK002` | 未找到公开非抽象 `IDotrackPlugin` 入口类 | 添加实现 `IDotrackPlugin` 的 `public` 非抽象类 |
+| `DOTRACK003` | 程序集包含多个 `IDotrackPlugin` 入口类 | 合并为唯一插件入口类 |
 | `DOTRACK004` | 顶层 `[Command]` 命令名或别名冲突（或与宿主保留命令冲突） | 修改重名命令或别名 |
 
 ## 7. 双目标发布与版本兼容建议
 
 - 推荐在 `.csproj` 中保持 `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`，确保 `.NET 8` 与 `.NET 10` 宿主均能命中原生目标；
-- 当前 DotRack `0.0.2` 对应 `HostApiVersion 0.2`（`0.x` 孵化阶段按 `Major.Minor` 严格匹配，请使用 `DotRack.Sdk 0.0.2` 构建插件）；
+- 当前 Dotrack `0.0.2` 对应 `HostApiVersion 0.2`（`0.x` 孵化阶段按 `Major.Minor` 严格匹配，请使用 `Dotrack.Sdk 0.0.2` 构建插件）；
 - 仅面向 `net8.0` 的插件也可在 `net10.0` 宿主上自动回退运行；仅面向 `net10.0` 的插件在 `net8.0` 宿主安装或加载时会被明确拦截并提示需 `.NET 10` 运行时；
 - 参考完整最小示例：[samples/MinimalPlugin](../samples/MinimalPlugin/README.md)。

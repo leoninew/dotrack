@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    DotRack one-line installer for Windows (PowerShell 5.1+ and PowerShell 7+).
+    Dotrack one-line installer for Windows (PowerShell 5.1+ and PowerShell 7+).
 
 .EXAMPLE
     irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
@@ -31,7 +31,7 @@ catch {
     # Ignore on runtimes where ServicePointManager TLS 1.2 is already default or unavailable.
 }
 
-function Get-DotRackRid {
+function Get-DotrackRid {
     $osArch = $null
     try {
         $osArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
@@ -110,7 +110,7 @@ if ([string]::IsNullOrWhiteSpace($InstallDir)) {
     if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
         throw 'LOCALAPPDATA environment variable is not set; specify -InstallDir explicitly.'
     }
-    $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\DotRack\bin'
+    $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\Dotrack\bin'
 }
 
 $mergedWith = New-Object 'System.Collections.Generic.List[string]'
@@ -135,14 +135,14 @@ foreach ($item in $With) {
 
 $With = $mergedWith.ToArray()
 
-$rid = Get-DotRackRid
+$rid = Get-DotrackRid
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = Resolve-LatestVersion -Repository $Repo
 }
 $Version = ($Version.Trim() -replace '^v', '')
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    throw 'Failed to resolve DotRack release version.'
+    throw 'Failed to resolve Dotrack release version.'
 }
 
 if ([string]::IsNullOrWhiteSpace($BaseUrl)) {

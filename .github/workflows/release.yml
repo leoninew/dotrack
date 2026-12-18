@@ -1,4 +1,4 @@
-name: DotRack Release
+name: Dotrack Release
 
 on:
   push:
@@ -107,12 +107,12 @@ jobs:
         shell: bash
         run: bash scripts/verify-e2e.sh --version "${{ steps.meta.outputs.version }}"
 
-      - name: Verify samples/DotRack.Samples.sln against packed feed
+      - name: Verify samples/Dotrack.Samples.sln against packed feed
         shell: bash
         run: |
           set -euo pipefail
-          dotnet build samples/DotRack.Samples.sln -c Release \
-            -p:DotRackSdkVersion="${{ steps.meta.outputs.version }}" \
+          dotnet build samples/Dotrack.Samples.sln -c Release \
+            -p:DotrackSdkVersion="${{ steps.meta.outputs.version }}" \
             -p:RestoreAdditionalProjectSources="$(pwd)/artifacts/release"
 
       - name: Generate NuGet SHA256SUMS.txt
@@ -157,11 +157,11 @@ jobs:
 
           # Push in dependency order; dotnet nuget push automatically pushes adjacent .snupkg symbol packages.
           PACKAGES=(
-            "DotRack.Abstractions.${RELEASE_VERSION}.nupkg"
-            "DotRack.Core.${RELEASE_VERSION}.nupkg"
-            "DotRack.Plugins.${RELEASE_VERSION}.nupkg"
-            "DotRack.Sdk.${RELEASE_VERSION}.nupkg"
-            "DotRack.Host.${RELEASE_VERSION}.nupkg"
+            "Dotrack.Abstractions.${RELEASE_VERSION}.nupkg"
+            "Dotrack.Core.${RELEASE_VERSION}.nupkg"
+            "Dotrack.Plugins.${RELEASE_VERSION}.nupkg"
+            "Dotrack.Sdk.${RELEASE_VERSION}.nupkg"
+            "Dotrack.Host.${RELEASE_VERSION}.nupkg"
           )
 
           for pkg in "${PACKAGES[@]}"; do
@@ -307,7 +307,7 @@ jobs:
             gh release upload "${TAG_NAME}" "${ASSETS[@]}" --clobber
           else
             gh release create "${TAG_NAME}" "${ASSETS[@]}" \
-              --title "DotRack ${TAG_NAME}" \
+              --title "Dotrack ${TAG_NAME}" \
               --generate-notes \
               ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
           fi

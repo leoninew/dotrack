@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-    <PackageId>DotRack.TestPlugins.BrokenInit</PackageId>
+    <PackageId>Dotrack.TestPlugins.BrokenInit</PackageId>
     <Version>1.0.0</Version>
     <Description>Test plugin whose Configure method throws during initialization.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" />
+    <PackageReference Include="Dotrack.Sdk" />
   </ItemGroup>
 </Project>

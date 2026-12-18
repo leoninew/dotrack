@@ -1,8 +1,8 @@
-# DotRack Repository Agent Instructions
+# Dotrack Repository Agent Instructions
 
 ## 项目定位
 
-DotRack 是基于现代 .NET（双 LTS：`net8.0` 与 `net10.0`）的模块化、插件化 CLI 平台底座，包含契约与打包 SDK、命令引擎、原生 NuGet（含公有/私有源）插件运行时和宿主应用。本仓库不包含任何业务插件。
+Dotrack 是基于现代 .NET（双 LTS：`net8.0` 与 `net10.0`）的模块化、插件化 CLI 平台底座，包含契约与打包 SDK、命令引擎、原生 NuGet（含公有/私有源）插件运行时和宿主应用。本仓库不包含任何业务插件。
 
 开工前优先阅读：
 1. [README.md](README.md)
@@ -12,7 +12,7 @@ DotRack 是基于现代 .NET（双 LTS：`net8.0` 与 `net10.0`）的模块化�
 ## 架构硬约束
 
 - **双目标框架支持**：核心库、SDK、运行时与工具均需兼顾 `net8.0` 与 `net10.0`，验证时两套目标均需通过。
-- **契约纯粹性**：`DotRack.Abstractions` 禁止泄露底层命令行解析库类型，也不混入无关通用工具类。
+- **契约纯粹性**：`Dotrack.Abstractions` 禁止泄露底层命令行解析库类型，也不混入无关通用工具类。
 - **禁止外部 SDK 子进程与虚拟 csproj**：插件安装、升级、卸载、列举必须通过原生 `NuGet.Protocol` 与自有注册表/目录管理实现，不通过 `Process.Start("dotnet", ...)` 操纵虚拟 `.csproj`。
 - **禁止提前构建 DI 容器**：插件注册入口显式接收 `IConfiguration`、`IServiceCollection` 等上下文，严禁在注册阶段克隆或提前 `BuildServiceProvider()`。
 - **原生依赖隔离**：使用 .NET 原生 `AssemblyLoadContext` + `AssemblyDependencyResolver`（读取插件 `.deps.json`）加载插件，严格控制宿主共享契约白名单。
@@ -25,4 +25,4 @@ DotRack 是基于现代 .NET（双 LTS：`net8.0` 与 `net10.0`）的模块化�
 - 新代码变更须同步维护对应单元测试与契约测试；测试用假插件仅放在 `tests/`，不随主包发布。
 - 文档中的命令与脚本示例统一使用 Bash 语法和 `bash` 代码块；Windows 路径使用正斜线。
 - 严格区分已实现与计划中的能力；文档与代码冲突时以代码为准并同步更新文档。
-- 验证基线：`dotnet build DotRack.sln` 与 `dotnet test DotRack.sln`（覆盖全部目标框架）。
+- 验证基线：`dotnet build Dotrack.sln` 与 `dotnet test Dotrack.sln`（覆盖全部目标框架）。

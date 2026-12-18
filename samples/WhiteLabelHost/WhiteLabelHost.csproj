@@ -8,18 +8,18 @@
     <AssemblyName>acme</AssemblyName>
     <RootNamespace>Acme.WhiteLabelHost</RootNamespace>
     <Version>1.0.0</Version>
-    <Description>Sample white-label CLI host built on DotRack.Core and DotRack.Plugins.</Description>
+    <Description>Sample white-label CLI host built on Dotrack.Core and Dotrack.Plugins.</Description>
   </PropertyGroup>
 
-  <!-- Inside this repository, reference DotRack.Core and DotRack.Plugins directly. -->
-  <ItemGroup Condition="'$(DotRackPackageVersion)' == ''">
-    <ProjectReference Include="..\..\src\DotRack.Core\DotRack.Core.csproj" />
-    <ProjectReference Include="..\..\src\DotRack.Plugins\DotRack.Plugins.csproj" />
+  <!-- Inside this repository, reference Dotrack.Core and Dotrack.Plugins directly. -->
+  <ItemGroup Condition="'$(DotrackPackageVersion)' == ''">
+    <ProjectReference Include="..\..\src\Dotrack.Core\Dotrack.Core.csproj" />
+    <ProjectReference Include="..\..\src\Dotrack.Plugins\Dotrack.Plugins.csproj" />
   </ItemGroup>
 
-  <!-- In external repositories, consume published NuGet packages by setting DotRackPackageVersion (or replacing above): -->
-  <ItemGroup Condition="'$(DotRackPackageVersion)' != ''">
-    <PackageReference Include="DotRack.Core" Version="$(DotRackPackageVersion)" />
-    <PackageReference Include="DotRack.Plugins" Version="$(DotRackPackageVersion)" />
+  <!-- In external repositories, consume published NuGet packages by setting DotrackPackageVersion (or replacing above): -->
+  <ItemGroup Condition="'$(DotrackPackageVersion)' != ''">
+    <PackageReference Include="Dotrack.Core" Version="$(DotrackPackageVersion)" />
+    <PackageReference Include="Dotrack.Plugins" Version="$(DotrackPackageVersion)" />
   </ItemGroup>
 </Project>

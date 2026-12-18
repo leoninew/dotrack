@@ -1,0 +1,81 @@
+<Project>
+  <PropertyGroup>
+    <_DotrackSdkTaskAssembly>$(MSBuildThisFileDirectory)..\tasks\net8.0\Dotrack.Sdk.dll</_DotrackSdkTaskAssembly>
+    <TargetsForTfmSpecificContentInPackage Condition="'$(DotrackEnablePluginPackaging)' == 'true'">$(TargetsForTfmSpecificContentInPackage);CollectDotrackPluginTfmFiles</TargetsForTfmSpecificContentInPackage>
+    <GenerateNuspecDependsOn Condition="'$(DotrackEnablePluginPackaging)' == 'true'">$(GenerateNuspecDependsOn);GenerateDotrackPackageManifest</GenerateNuspecDependsOn>
+  </PropertyGroup>
+
+  <UsingTask TaskName="Dotrack.Sdk.Tasks.GenerateDotrackPluginManifestTask"
+             AssemblyFile="$(_DotrackSdkTaskAssembly)" />
+
+  <UsingTask TaskName="Dotrack.Sdk.Tasks.AssembleDotrackPackageTask"
+             AssemblyFile="$(_DotrackSdkTaskAssembly)" />
+
+  <!-- Per-TFM Build: read-only MetadataLoadContext scan + generate local dotrack-plugin.json (for plugin link) -->
+  <Target Name="GenerateDotrackLocalManifest"
+          AfterTargets="Build"
+          Condition="'$(DotrackEnablePluginPackaging)' == 'true' and '$(TargetFramework)' != ''">
+    <PropertyGroup>
+      <_DotrackDepsFilePath>$(TargetDir)$(AssemblyName).deps.json</_DotrackDepsFilePath>
+      <_DotrackLocalManifestPath>$(TargetDir)dotrack-plugin.json</_DotrackLocalManifestPath>
+      <_DotrackEffectivePackageId Condition="'$(PackageId)' != ''">$(PackageId)</_DotrackEffectivePackageId>
+      <_DotrackEffectivePackageId Condition="'$(_DotrackEffectivePackageId)' == ''">$(AssemblyName)</_DotrackEffectivePackageId>
+      <_DotrackEffectiveVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)</_DotrackEffectiveVersion>
+      <_DotrackEffectiveVersion Condition="'$(_DotrackEffectiveVersion)' == ''">$(Version)</_DotrackEffectiveVersion>
+      <_DotrackEffectiveVersion Condition="'$(_DotrackEffectiveVersion)' == ''">0.1.0</_DotrackEffectiveVersion>
+    </PropertyGroup>
+
+    <GenerateDotrackPluginManifestTask
+      AssemblyPath="$(TargetPath)"
+      DepsFilePath="$(_DotrackDepsFilePath)"
+      OutputDirectory="$(TargetDir)"
+      TargetFramework="$(TargetFramework)"
+      PluginId="$(_DotrackEffectivePackageId)"
+      PluginVersion="$(_DotrackEffectiveVersion)"
+      DisplayName="$(DotrackPluginDisplayName)"
+      Description="$(Description)"
+      Authors="$(Authors)"
+      HostApiVersion="$(DotrackHostApiVersion)"
+      MinHostVersion="$(DotrackMinHostVersion)"
+      ReferencePaths="@(ReferencePath)"
+      OutputManifestPath="$(_DotrackLocalManifestPath)" />
+  </Target>
+
+  <!-- Per-TFM Pack Payload Collection: include all output & runtime assets under dotrack/<tfm>/, stripping the 5 shared whitelist DLLs -->
+  <Target Name="CollectDotrackPluginTfmFiles"
+          DependsOnTargets="Build"
+          Condition="'$(DotrackEnablePluginPackaging)' == 'true' and '$(TargetFramework)' != ''">
+    <ItemGroup>
+      <_DotrackRawTfmFiles Include="$(TargetDir)**\*"
+                           Exclude="$(TargetDir)dotrack-plugin.json;$(TargetDir)Dotrack.Abstractions.dll;$(TargetDir)Microsoft.Extensions.DependencyInjection.Abstractions.dll;$(TargetDir)Microsoft.Extensions.Configuration.Abstractions.dll;$(TargetDir)Microsoft.Extensions.Logging.Abstractions.dll;$(TargetDir)Microsoft.Extensions.Primitives.dll" />
+
+      <TfmSpecificPackageFile Include="@(_DotrackRawTfmFiles)">
+        <PackagePath>dotrack/$(TargetFramework)/%(RecursiveDir)</PackagePath>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+
+  <!-- Outer Pack: merge all per-TFM manifests into package-root dotrack-plugin.json with exact deterministic checksum -->
+  <Target Name="GenerateDotrackPackageManifest"
+          Condition="'$(DotrackEnablePluginPackaging)' == 'true'">
+    <PropertyGroup>
+      <_DotrackPackageManifestPath>$(IntermediateOutputPath)dotrack-pack\dotrack-plugin.json</_DotrackPackageManifestPath>
+      <_DotrackPackId Condition="'$(PackageId)' != ''">$(PackageId)</_DotrackPackId>
+      <_DotrackPackId Condition="'$(_DotrackPackId)' == ''">$(AssemblyName)</_DotrackPackId>
+      <_DotrackPackVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)</_DotrackPackVersion>
+      <_DotrackPackVersion Condition="'$(_DotrackPackVersion)' == ''">$(Version)</_DotrackPackVersion>
+    </PropertyGroup>
+
+    <AssembleDotrackPackageTask
+      PackageFiles="@(_PackageFiles)"
+      PackageId="$(_DotrackPackId)"
+      PackageVersion="$(_DotrackPackVersion)"
+      OutputManifestPath="$(_DotrackPackageManifestPath)" />
+
+    <ItemGroup>
+      <_PackageFiles Include="$(_DotrackPackageManifestPath)">
+        <PackagePath></PackagePath>
+      </_PackageFiles>
+    </ItemGroup>
+  </Target>
+</Project>

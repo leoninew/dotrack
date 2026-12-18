@@ -1,6 +1,6 @@
-# DotRack White-Label Host Sample (`acme`)
+# Dotrack White-Label Host Sample (`acme`)
 
-Demonstrates embedding `DotRack.Core` and `DotRack.Plugins` to build a custom-branded CLI (`AcmeCli` / `acme` / `ACME_`) with built-in `version`, `config`, `completion`, `plugin`, `source`, `doctor`, and isolated ALC plugin loading.
+Demonstrates embedding `Dotrack.Core` and `Dotrack.Plugins` to build a custom-branded CLI (`AcmeCli` / `acme` / `ACME_`) with built-in `version`, `config`, `completion`, `plugin`, `source`, `doctor`, and isolated ALC plugin loading.
 
 ## Build and Run
 
@@ -16,7 +16,7 @@ ACME_HOME=/tmp/acme-demo dotnet run --project samples/WhiteLabelHost/WhiteLabelH
 
 ```bash
 ACME_HOME=/tmp/acme-demo dotnet run --project samples/WhiteLabelHost/WhiteLabelHost.csproj -f net10.0 -- \
-  plugin install ./artifacts/plugins/DotRack.Samples.MinimalPlugin.1.0.0.nupkg
+  plugin install ./artifacts/plugins/Dotrack.Samples.MinimalPlugin.1.0.0.nupkg
 
 ACME_HOME=/tmp/acme-demo dotnet run --project samples/WhiteLabelHost/WhiteLabelHost.csproj -f net10.0 -- \
   greet Acme --output json

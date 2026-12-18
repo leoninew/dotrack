@@ -1,25 +1,25 @@
-using DotRack.Abstractions.Commands;
-using DotRack.Core.Hosting;
-using DotRack.Plugins;
-using DotRack.Plugins.Commands;
-using DotRack.Plugins.Diagnostics;
-using DotRack.Plugins.Installation;
-using DotRack.Plugins.Loading;
-using DotRack.Plugins.NuGet;
-using DotRack.Plugins.Registry;
-using DotRack.Plugins.Scaffolding;
-using DotRack.Plugins.Sources;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Core.Hosting;
+using Dotrack.Plugins;
+using Dotrack.Plugins.Commands;
+using Dotrack.Plugins.Diagnostics;
+using Dotrack.Plugins.Installation;
+using Dotrack.Plugins.Loading;
+using Dotrack.Plugins.NuGet;
+using Dotrack.Plugins.Registry;
+using Dotrack.Plugins.Scaffolding;
+using Dotrack.Plugins.Sources;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Acme.WhiteLabelHost;
 
 /// <summary>
-/// Minimal white-label CLI host demonstrating how an external application embeds <c>DotRack.Core</c>
-/// and <c>DotRack.Plugins</c> under its own brand (<c>AcmeCli</c> / <c>acme</c> / <c>ACME_</c>).
+/// Minimal white-label CLI host demonstrating how an external application embeds <c>Dotrack.Core</c>
+/// and <c>Dotrack.Plugins</c> under its own brand (<c>AcmeCli</c> / <c>acme</c> / <c>ACME_</c>).
 /// </summary>
 public static class Program
 {
-    /// <summary>Application entry point propagating standard DotRack exit codes (0/1/2/130).</summary>
+    /// <summary>Application entry point propagating standard Dotrack exit codes (0/1/2/130).</summary>
     public static async Task<int> Main(string[] args)
     {
         var registryStore = new PluginRegistryStore();
@@ -47,7 +47,7 @@ public static class Program
             cts.Cancel();
         };
 
-        var builder = new DotRackHostBuilder()
+        var builder = new DotrackHostBuilder()
             .UseApplicationName("AcmeCli")
             .UseCommandName("acme")
             .UseEnvironmentVariablePrefix("ACME_")

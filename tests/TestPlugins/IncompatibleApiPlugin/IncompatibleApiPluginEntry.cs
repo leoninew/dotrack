@@ -1,10 +1,10 @@
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Plugins;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Plugins;
 
-namespace DotRack.TestPlugins.IncompatibleApi;
+namespace Dotrack.TestPlugins.IncompatibleApi;
 
-[PluginMetadata("DotRack.TestPlugins.IncompatibleApi", DisplayName = "Incompatible API Plugin", HostApiVersion = "9.9")]
-public sealed class IncompatibleApiPluginEntry : IDotRackPlugin
+[PluginMetadata("Dotrack.TestPlugins.IncompatibleApi", DisplayName = "Incompatible API Plugin", HostApiVersion = "9.9")]
+public sealed class IncompatibleApiPluginEntry : IDotrackPlugin
 {
     public void Configure(IPluginBuilder builder)
     {

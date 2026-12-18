@@ -74,7 +74,7 @@ compute_sha256() {
   fi
 }
 
-SLN_PATH="$(to_native_path "${REPO_ROOT}/DotRack.sln")"
+SLN_PATH="$(to_native_path "${REPO_ROOT}/Dotrack.sln")"
 mkdir -p "${OUTPUT_DIR}"
 rm -f "${OUTPUT_DIR}"/*.nupkg "${OUTPUT_DIR}"/*.snupkg
 OUTPUT_NATIVE="$(to_native_path "${OUTPUT_DIR}")"
@@ -84,7 +84,7 @@ if [[ -n "${VERSION}" ]]; then
   VERSION_ARGS+=("-p:Version=${VERSION}" "-p:PackageVersion=${VERSION}")
 fi
 
-echo "==> Building DotRack.sln (Release, net8.0 + net10.0)..."
+echo "==> Building Dotrack.sln (Release, net8.0 + net10.0)..."
 dotnet build "${SLN_PATH}" -c Release ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}
 
 if [[ "${SKIP_TESTS}" != "true" ]]; then
@@ -92,15 +92,15 @@ if [[ "${SKIP_TESTS}" != "true" ]]; then
   dotnet test "${SLN_PATH}" -c Release --no-build
 fi
 
-echo "==> Packing core DotRack NuGet packages to ${OUTPUT_DIR}..."
+echo "==> Packing core Dotrack NuGet packages to ${OUTPUT_DIR}..."
 dotnet pack "${SLN_PATH}" -c Release --no-build -o "${OUTPUT_NATIVE}" ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}
 
 EXPECTED_PREFIXES=(
-  "DotRack.Abstractions"
-  "DotRack.Core"
-  "DotRack.Host"
-  "DotRack.Plugins"
-  "DotRack.Sdk"
+  "Dotrack.Abstractions"
+  "Dotrack.Core"
+  "Dotrack.Host"
+  "Dotrack.Plugins"
+  "Dotrack.Sdk"
 )
 
 shopt -s nullglob
@@ -130,9 +130,9 @@ for prefix in "${EXPECTED_PREFIXES[@]}"; do
 done
 
 EXPECTED_SYMBOL_PREFIXES=(
-  "DotRack.Abstractions"
-  "DotRack.Core"
-  "DotRack.Plugins"
+  "Dotrack.Abstractions"
+  "Dotrack.Core"
+  "Dotrack.Plugins"
 )
 
 if [[ "${#SYMBOL_FILES[@]}" -ne 3 ]]; then

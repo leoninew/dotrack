@@ -1,11 +1,11 @@
 using System.Net;
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Output;
-using DotRack.Abstractions.Plugins;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Output;
+using Dotrack.Abstractions.Plugins;
 using Newtonsoft.Json;
 using Refit;
 
-namespace DotRack.TestPlugins.RefitAndConflict;
+namespace Dotrack.TestPlugins.RefitAndConflict;
 
 public interface IEchoApi
 {
@@ -13,8 +13,8 @@ public interface IEchoApi
     Task<string> EchoAsync(string message, CancellationToken cancellationToken = default);
 }
 
-[PluginMetadata("DotRack.TestPlugins.RefitAndConflict", DisplayName = "Refit And Conflict Plugin")]
-public sealed class RefitPluginEntry : IDotRackPlugin
+[PluginMetadata("Dotrack.TestPlugins.RefitAndConflict", DisplayName = "Refit And Conflict Plugin")]
+public sealed class RefitPluginEntry : IDotrackPlugin
 {
     public void Configure(IPluginBuilder builder)
     {

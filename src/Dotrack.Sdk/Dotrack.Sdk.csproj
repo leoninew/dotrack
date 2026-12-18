@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <IncludeInternalsVisibleTo>false</IncludeInternalsVisibleTo>
+    <SuppressDependenciesWhenPacking>false</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
+    <GenerateNuspecDependsOn>$(GenerateNuspecDependsOn);_CollectDotrackSdkTaskFiles</GenerateNuspecDependsOn>
+    <Description>MSBuild packaging SDK and manifest tooling for Dotrack plugins.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dotrack.Abstractions\Dotrack.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="System.Reflection.MetadataLoadContext" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="build\Dotrack.Sdk.props" Pack="true" PackagePath="build\;buildTransitive\;buildMultiTargeting\" />
+    <None Include="build\Dotrack.Sdk.targets" Pack="true" PackagePath="build\;buildTransitive\;buildMultiTargeting\" />
+    <None Include="build\_._" Pack="true" PackagePath="lib\net8.0\;lib\net10.0\" />
+  </ItemGroup>
+
+  <Target Name="_CollectDotrackSdkTaskFiles">
+    <PropertyGroup>
+      <_DotrackSdkTaskOutputDir>$(MSBuildProjectDirectory)\bin\$(Configuration)\net8.0</_DotrackSdkTaskOutputDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PackageFiles Include="$(_DotrackSdkTaskOutputDir)\Dotrack.Sdk.dll">
+        <PackagePath>tasks/net8.0/</PackagePath>
+      </_PackageFiles>
+      <_PackageFiles Include="$(_DotrackSdkTaskOutputDir)\Dotrack.Sdk.deps.json"
+                     Condition="Exists('$(_DotrackSdkTaskOutputDir)\Dotrack.Sdk.deps.json')">
+        <PackagePath>tasks/net8.0/</PackagePath>
+      </_PackageFiles>
+      <_PackageFiles Include="$(_DotrackSdkTaskOutputDir)\System.Reflection.MetadataLoadContext.dll"
+                     Condition="Exists('$(_DotrackSdkTaskOutputDir)\System.Reflection.MetadataLoadContext.dll')">
+        <PackagePath>tasks/net8.0/</PackagePath>
+      </_PackageFiles>
+    </ItemGroup>
+  </Target>
+</Project>

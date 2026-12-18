@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-    <PackageId>DotRack.TestPlugins.IncompatibleApi</PackageId>
+    <PackageId>Dotrack.TestPlugins.IncompatibleApi</PackageId>
     <Version>1.0.0</Version>
     <Description>Test plugin declaring an incompatible hostApiVersion (9.9).</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" />
+    <PackageReference Include="Dotrack.Sdk" />
   </ItemGroup>
 </Project>

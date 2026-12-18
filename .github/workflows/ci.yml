@@ -1,4 +1,4 @@
-name: DotRack CI
+name: Dotrack CI
 
 on:
   push:
@@ -39,17 +39,17 @@ jobs:
 
       - name: Build solution (Release, net8.0 + net10.0)
         shell: bash
-        run: dotnet build DotRack.sln -c Release
+        run: dotnet build Dotrack.sln -c Release
 
       - name: Test solution (Release, net8.0 + net10.0)
         shell: bash
-        run: dotnet test DotRack.sln -c Release --no-build
+        run: dotnet test Dotrack.sln -c Release --no-build
 
       - name: Pack 5 core NuGet packages
         shell: bash
         run: bash scripts/pack-release.sh --skip-tests --output ./artifacts/release
 
-      - name: Build samples/DotRack.Samples.sln against packed feed
+      - name: Build samples/Dotrack.Samples.sln against packed feed
         shell: bash
         run: |
           set -euo pipefail
@@ -57,7 +57,7 @@ jobs:
           if command -v cygpath >/dev/null 2>&1; then
             FEED_DIR="$(cygpath -w "${FEED_DIR}")"
           fi
-          dotnet build samples/DotRack.Samples.sln -c Release \
+          dotnet build samples/Dotrack.Samples.sln -c Release \
             -p:RestoreAdditionalProjectSources="${FEED_DIR}"
 
       - name: Run fresh-environment 5-minute E2E verification

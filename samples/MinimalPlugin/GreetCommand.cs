@@ -1,12 +1,12 @@
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Output;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Output;
 
-namespace DotRack.Samples.MinimalPlugin;
+namespace Dotrack.Samples.MinimalPlugin;
 
 /// <summary>
 /// Sample declarative command demonstrating positional arguments, typed options, configuration lookup, and text|json output.
 /// </summary>
-[Command("greet", Aliases = ["gr"], Description = "Greet a target using DotRack DI and configuration.")]
+[Command("greet", Aliases = ["gr"], Description = "Greet a target using Dotrack DI and configuration.")]
 public sealed class GreetCommand(GreetingFormatter formatter) : CommandBase
 {
     /// <summary>Gets or sets the target name.</summary>

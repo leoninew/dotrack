@@ -78,7 +78,7 @@ PLUGIN_PROJ_DIR="${WORK_ROOT}/Acme.QuickStartPlugin"
 
 mkdir -p "${FEED_DIR}" "${PLUGIN_FEED_DIR}" "${TOOLS_DIR}" "${HOME_DIR}" "${NUGET_CACHE_DIR}"
 
-echo "==> [1/8] Packing 5 DotRack core packages (version ${PACKAGE_VERSION}) into isolated local feed..."
+echo "==> [1/8] Packing 5 Dotrack core packages (version ${PACKAGE_VERSION}) into isolated local feed..."
 if [[ "${VERSION_EXPLICIT}" == "true" ]]; then
   bash "${SCRIPT_DIR}/pack-release.sh" --skip-tests --version "${PACKAGE_VERSION}" --output "${FEED_DIR}"
 else
@@ -114,14 +114,14 @@ cat > "${NUGET_CONFIG_PATH}" <<EOF
   </config>
   <packageSources>
     <clear />
-    <add key="DotRackLocalFeed" value="${FEED_NATIVE}" />
+    <add key="DotrackLocalFeed" value="${FEED_NATIVE}" />
   </packageSources>
 ${FALLBACK_XML}
 </configuration>
 EOF
 
 echo "==> [2/8] Installing dotrack CLI tool (${PACKAGE_VERSION}) via dotnet tool install..."
-dotnet tool install DotRack.Host \
+dotnet tool install Dotrack.Host \
   --tool-path "${TOOLS_NATIVE}" \
   --configfile "${NUGET_CONFIG_NATIVE}" \
   --version "${PACKAGE_VERSION}"
@@ -165,13 +165,13 @@ echo "==> [6/8] Configuring local NuGet directory source and installing plugin b
 "${DOTRACK_BIN}" plugin install Acme.QuickStartPlugin --source local-plugins --output json
 
 echo "==> [7/8] Executing installed plugin command, config masking, and Shell completion..."
-TEXT_OUT="$("${DOTRACK_BIN}" quick-greet DotRack)"
+TEXT_OUT="$("${DOTRACK_BIN}" quick-greet Dotrack)"
 echo "Text output: ${TEXT_OUT}"
-grep -q 'Hello, DotRack!' <<< "${TEXT_OUT}"
+grep -q 'Hello, Dotrack!' <<< "${TEXT_OUT}"
 
-JSON_OUT="$("${DOTRACK_BIN}" quick-greet DotRack --output json)"
+JSON_OUT="$("${DOTRACK_BIN}" quick-greet Dotrack --output json)"
 echo "${JSON_OUT}"
-grep -q '"message": "Hello, DotRack!"' <<< "${JSON_OUT}"
+grep -q '"message": "Hello, Dotrack!"' <<< "${JSON_OUT}"
 
 "${DOTRACK_BIN}" config set api:secret e2e-super-secret-value
 MASKED_VAL="$("${DOTRACK_BIN}" config get api:secret)"

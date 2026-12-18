@@ -1,9 +1,9 @@
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Plugins;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Plugins;
 
-namespace DotRack.TestPlugins.Net8Only;
+namespace Dotrack.TestPlugins.Net8Only;
 
-public sealed class Net8OnlyPluginEntry : IDotRackPlugin
+public sealed class Net8OnlyPluginEntry : IDotrackPlugin
 {
     public void Configure(IPluginBuilder builder)
     {

@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-    <PackageId>DotRack.TestPlugins.Basic</PackageId>
+    <PackageId>Dotrack.TestPlugins.Basic</PackageId>
     <Version>1.0.0</Version>
-    <Description>Basic dual-target test plugin for DotRack SDK and runtime verification.</Description>
+    <Description>Basic dual-target test plugin for Dotrack SDK and runtime verification.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" />
+    <PackageReference Include="Dotrack.Sdk" />
   </ItemGroup>
 </Project>

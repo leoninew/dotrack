@@ -1,14 +1,14 @@
-using DotRack.Abstractions.Commands;
-using DotRack.Abstractions.Output;
-using DotRack.Abstractions.Plugins;
-using DotRack.Abstractions.Security;
+using Dotrack.Abstractions.Commands;
+using Dotrack.Abstractions.Output;
+using Dotrack.Abstractions.Plugins;
+using Dotrack.Abstractions.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace DotRack.TestPlugins.Basic;
+namespace Dotrack.TestPlugins.Basic;
 
-[PluginMetadata("DotRack.TestPlugins.Basic", DisplayName = "Basic Test Plugin")]
-public sealed class BasicPluginEntry : IDotRackPlugin
+[PluginMetadata("Dotrack.TestPlugins.Basic", DisplayName = "Basic Test Plugin")]
+public sealed class BasicPluginEntry : IDotrackPlugin
 {
     public void Configure(IPluginBuilder builder)
     {
@@ -34,7 +34,7 @@ public sealed class GreetingFormatter(string prefix)
 public sealed class HelloCommand(GreetingFormatter formatter) : CommandBase
 {
     [Option("-n|--name", Description = "Name to greet.")]
-    public string Name { get; set; } = "DotRack";
+    public string Name { get; set; } = "Dotrack";
 
     public override Task<int> ExecuteAsync(ICommandContext context, CancellationToken cancellationToken = default)
     {

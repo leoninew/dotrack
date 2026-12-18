@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <PackageId>DotRack.TestPlugins.Net10Only</PackageId>
+    <PackageId>Dotrack.TestPlugins.Net10Only</PackageId>
     <Version>1.0.0</Version>
     <Description>Single-target net10.0 test plugin.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotRack.Sdk" />
+    <PackageReference Include="Dotrack.Sdk" />
   </ItemGroup>
 </Project>

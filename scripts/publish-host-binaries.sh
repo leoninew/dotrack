@@ -179,9 +179,9 @@ ABS_OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/dotrack-host-pub.XXXXXX")"
 trap 'rm -rf "${TMP_ROOT}"' EXIT
 
-HOST_PROJ_NATIVE="$(to_native_path "${REPO_ROOT}/src/DotRack.Host/DotRack.Host.csproj")"
+HOST_PROJ_NATIVE="$(to_native_path "${REPO_ROOT}/src/Dotrack.Host/Dotrack.Host.csproj")"
 
-echo "==> Publishing self-contained single-file DotRack.Host v${VERSION} for RID(s): ${VALID_RIDS[*]}"
+echo "==> Publishing self-contained single-file Dotrack.Host v${VERSION} for RID(s): ${VALID_RIDS[*]}"
 
 ARCHIVES=()
 for rid in "${VALID_RIDS[@]}"; do
@@ -219,8 +219,8 @@ for rid in "${VALID_RIDS[@]}"; do
   fi
 
   SRC_BIN=""
-  if [[ -f "${PUB_DIR}/DotRack.Host${BIN_EXT}" ]]; then
-    SRC_BIN="${PUB_DIR}/DotRack.Host${BIN_EXT}"
+  if [[ -f "${PUB_DIR}/Dotrack.Host${BIN_EXT}" ]]; then
+    SRC_BIN="${PUB_DIR}/Dotrack.Host${BIN_EXT}"
   elif [[ -f "${PUB_DIR}/dotrack${BIN_EXT}" ]]; then
     SRC_BIN="${PUB_DIR}/dotrack${BIN_EXT}"
   else

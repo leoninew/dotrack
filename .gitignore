@@ -481,6 +481,6 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# DotRack local artifacts
+# Dotrack local artifacts
 nupkgs/
 artifacts/

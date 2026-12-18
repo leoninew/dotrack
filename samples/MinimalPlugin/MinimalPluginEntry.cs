@@ -1,17 +1,17 @@
-using DotRack.Abstractions.Plugins;
+using Dotrack.Abstractions.Plugins;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace DotRack.Samples.MinimalPlugin;
+namespace Dotrack.Samples.MinimalPlugin;
 
 /// <summary>
-/// Minimal DotRack plugin entry point demonstrating service and command registration
+/// Minimal Dotrack plugin entry point demonstrating service and command registration
 /// without prematurely building the DI container.
 /// </summary>
 [PluginMetadata(
-    "DotRack.Samples.MinimalPlugin",
+    "Dotrack.Samples.MinimalPlugin",
     DisplayName = "Minimal Sample Plugin",
     Description = "Demonstrates declarative commands, DI/configuration injection, and text|json output.")]
-public sealed class MinimalPluginEntry : IDotRackPlugin
+public sealed class MinimalPluginEntry : IDotrackPlugin
 {
     /// <inheritdoc />
     public void Configure(IPluginBuilder builder)

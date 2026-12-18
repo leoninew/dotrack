@@ -4,6 +4,6 @@
   <PropertyGroup>
     <IncludeInternalsVisibleTo>false</IncludeInternalsVisibleTo>
     <IsPackable>true</IsPackable>
-    <Authors>DotRack Test Suite</Authors>
+    <Authors>Dotrack Test Suite</Authors>
   </PropertyGroup>
 </Project>

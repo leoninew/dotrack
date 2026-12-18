@@ -1,5 +1,5 @@
 #!/bin/sh
-# DotRack one-line installer for Linux and macOS (POSIX sh compatible).
+# Dotrack one-line installer for Linux and macOS (POSIX sh compatible).
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --with dotrack-mirror-plugin
@@ -84,7 +84,7 @@ $2"
     VERSION="$(fetch_latest_version "$REPO")"
   fi
   VERSION="${VERSION#v}"
-  [ -n "$VERSION" ] || die "failed to resolve DotRack version"
+  [ -n "$VERSION" ] || die "failed to resolve Dotrack version"
 
   if [ -z "$BASE_URL" ]; then
     BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
@@ -171,7 +171,7 @@ print_usage() {
 Usage: install.sh [options]
 
 Options:
-  --version <ver>       DotRack release version without leading 'v' (default: latest GitHub release)
+  --version <ver>       Dotrack release version without leading 'v' (default: latest GitHub release)
   --install-dir <dir>   Target installation directory (default: ${DOTRACK_INSTALL_DIR:-$HOME/.local/bin})
   --base-url <url>      Custom download base URL containing archives and checksums.txt
   --repo <owner/repo>   GitHub repository (default: leoninew/dotrack)
@@ -213,7 +213,7 @@ download_file() {
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$dest" "$url"
   else
-    die "either 'curl' or 'wget' is required to download DotRack"
+    die "either 'curl' or 'wget' is required to download Dotrack"
   fi
 }
 
@@ -225,7 +225,7 @@ fetch_latest_version() {
   elif command -v wget >/dev/null 2>&1; then
     payload="$(wget -qO- --header="Accept: application/vnd.github+json" --header="User-Agent: dotrack-installer" "$api_url")"
   else
-    die "either 'curl' or 'wget' is required to query latest DotRack release"
+    die "either 'curl' or 'wget' is required to query latest Dotrack release"
   fi
 
   tag="$(printf '%s' "$payload" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"

@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <DotrackSdkImported>true</DotrackSdkImported>
+    <DotrackEnablePluginPackaging Condition="'$(DotrackEnablePluginPackaging)' == ''">true</DotrackEnablePluginPackaging>
+    <DotrackHostApiVersion Condition="'$(DotrackHostApiVersion)' == ''">0.2</DotrackHostApiVersion>
+    <DotrackMinHostVersion Condition="'$(DotrackMinHostVersion)' == ''">0.0.2</DotrackMinHostVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(DotrackEnablePluginPackaging)' == 'true'">
+    <!-- Produce complete .deps.json and copy all third-party / runtime assets cleanly -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+
+    <!-- Pack plugin assets exclusively under dotrack/<tfm>/ with custom DotrackPlugin package type -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageType>DotrackPlugin</PackageType>
+    <!-- Assemblies intentionally live under dotrack/<tfm>/ rather than lib/<tfm>/ to prevent accidental PackageReference usage -->
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
+  </PropertyGroup>
+</Project>
