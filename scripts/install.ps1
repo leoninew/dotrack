@@ -6,10 +6,10 @@
     irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
 
 .EXAMPLE
-    $env:DOTRACK_WITH = 'dotrack-mirror-plugin'; irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
+    $env:DOTRACK_WITH = 'dotrack-plugin-mirror'; irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
 
 .EXAMPLE
-    .\scripts\install.ps1 -Version 0.0.2 -With dotrack-mirror-plugin
+    .\scripts\install.ps1 -Version 0.0.2 -With dotrack-plugin-mirror
 #>
 [CmdletBinding()]
 param(
@@ -18,11 +18,16 @@ param(
     [string]$BaseUrl = $env:DOTRACK_BASE_URL,
     [string]$Repo = $(if ($env:DOTRACK_REPO) { $env:DOTRACK_REPO } else { 'leoninew/dotrack' }),
     [string[]]$With = @(),
+    [switch]$Force,
     [switch]$NoPathUpdate
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+if (-not $Force -and $env:DOTRACK_FORCE -match '^(?i:1|true|yes)$') {
+    $Force = $true
+}
 
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -64,6 +69,58 @@ function Resolve-LatestVersion {
         throw "Could not determine latest release tag from $apiUrl."
     }
     return ($release.tag_name -replace '^v', '')
+}
+
+function Get-InstalledDotrackVersion {
+    param([string]$BinaryPath)
+    try {
+        $output = & $BinaryPath --version 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $output) {
+            return $null
+        }
+        $firstLine = ($output | Select-Object -First 1).ToString().Trim()
+        if ([string]::IsNullOrWhiteSpace($firstLine)) {
+            return $null
+        }
+        $tokens = $firstLine -split '\s+'
+        $ver = $tokens[$tokens.Length - 1]
+        $ver = $ver -replace '^v', ''
+        $ver = $ver -replace '\+.*$', ''
+        if ([string]::IsNullOrWhiteSpace($ver)) {
+            return $null
+        }
+        return $ver
+    }
+    catch {
+        return $null
+    }
+}
+
+function Test-DotrackPluginReady {
+    param(
+        [string]$BinaryPath,
+        [string]$PluginId
+    )
+    try {
+        $output = & $BinaryPath plugin list 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $output) {
+            return $false
+        }
+        foreach ($lineObj in $output) {
+            $line = $lineObj.ToString().Trim()
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            $tokens = $line -split '\s+'
+            if ($tokens.Length -ge 2 -and ($tokens[0] -ieq $PluginId)) {
+                if ($line -imatch '\[(enabled|bundled)\]') {
+                    return $true
+                }
+            }
+        }
+        return $false
+    }
+    catch {
+        return $false
+    }
 }
 
 function Add-ToUserPathIdempotent {
@@ -145,63 +202,75 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     throw 'Failed to resolve Dotrack release version.'
 }
 
-if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
-    $BaseUrl = "https://github.com/$Repo/releases/download/v$Version"
+$targetBin = Join-Path $InstallDir 'dotrack.exe'
+$skipHostInstall = $false
+if (-not $Force -and (Test-Path -LiteralPath $targetBin -PathType Leaf)) {
+    $installedVersion = Get-InstalledDotrackVersion -BinaryPath $targetBin
+    if ($installedVersion -and ($installedVersion -eq $Version)) {
+        Write-Host "==> dotrack v$Version is already installed at $targetBin; skipping download (use -Force to reinstall)."
+        $skipHostInstall = $true
+    }
 }
-$BaseUrl = $BaseUrl.Trim().TrimEnd('/')
 
-$asset = "dotrack-$Version-$rid.zip"
-$archiveUrl = "$BaseUrl/$asset"
-$checksumsUrl = "$BaseUrl/checksums.txt"
-
-$tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("dotrack-install-" + [Guid]::NewGuid().ToString('N'))
+$tmpDir = $null
 $stagedBin = $null
 
 try {
-    New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
-    $checksumsPath = Join-Path $tmpDir 'checksums.txt'
-    $archivePath = Join-Path $tmpDir $asset
-    $extractDir = Join-Path $tmpDir 'extract'
+    if (-not $skipHostInstall) {
+        if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
+            $BaseUrl = "https://github.com/$Repo/releases/download/v$Version"
+        }
+        $BaseUrl = $BaseUrl.Trim().TrimEnd('/')
 
-    Write-Host "==> Installing dotrack v$Version ($rid) into $InstallDir..."
-    Invoke-WebRequest -Uri $checksumsUrl -OutFile $checksumsPath -UseBasicParsing
-    Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
+        $asset = "dotrack-$Version-$rid.zip"
+        $archiveUrl = "$BaseUrl/$asset"
+        $checksumsUrl = "$BaseUrl/checksums.txt"
 
-    $expectedHash = $null
-    foreach ($line in (Get-Content -LiteralPath $checksumsPath)) {
-        if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$') {
-            if ($Matches[2] -eq $asset) {
-                $expectedHash = $Matches[1].ToLowerInvariant()
-                break
+        $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("dotrack-install-" + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+        $checksumsPath = Join-Path $tmpDir 'checksums.txt'
+        $archivePath = Join-Path $tmpDir $asset
+        $extractDir = Join-Path $tmpDir 'extract'
+
+        Write-Host "==> Installing dotrack v$Version ($rid) into $InstallDir..."
+        Invoke-WebRequest -Uri $checksumsUrl -OutFile $checksumsPath -UseBasicParsing
+        Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
+
+        $expectedHash = $null
+        foreach ($line in (Get-Content -LiteralPath $checksumsPath)) {
+            if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$') {
+                if ($Matches[2] -eq $asset) {
+                    $expectedHash = $Matches[1].ToLowerInvariant()
+                    break
+                }
             }
         }
+
+        if (-not $expectedHash) {
+            throw "Checksum entry for '$asset' was not found in checksums.txt."
+        }
+
+        $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualHash -ne $expectedHash) {
+            throw "SHA-256 checksum mismatch for '$asset': expected $expectedHash, got $actualHash."
+        }
+        Write-Host "==> SHA-256 verified ($actualHash)"
+
+        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
+        $extractedBin = Join-Path $extractDir 'dotrack.exe'
+        if (-not (Test-Path -LiteralPath $extractedBin -PathType Leaf)) {
+            throw "Extracted archive '$asset' does not contain 'dotrack.exe'."
+        }
+
+        New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+        $stagedBin = Join-Path $InstallDir ("dotrack.exe." + [Guid]::NewGuid().ToString('N') + '.tmp')
+
+        Copy-Item -LiteralPath $extractedBin -Destination $stagedBin -Force
+        Move-Item -LiteralPath $stagedBin -Destination $targetBin -Force
+        $stagedBin = $null
+
+        Write-Host "==> Installed $targetBin"
     }
-
-    if (-not $expectedHash) {
-        throw "Checksum entry for '$asset' was not found in checksums.txt."
-    }
-
-    $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actualHash -ne $expectedHash) {
-        throw "SHA-256 checksum mismatch for '$asset': expected $expectedHash, got $actualHash."
-    }
-    Write-Host "==> SHA-256 verified ($actualHash)"
-
-    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
-    $extractedBin = Join-Path $extractDir 'dotrack.exe'
-    if (-not (Test-Path -LiteralPath $extractedBin -PathType Leaf)) {
-        throw "Extracted archive '$asset' does not contain 'dotrack.exe'."
-    }
-
-    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    $targetBin = Join-Path $InstallDir 'dotrack.exe'
-    $stagedBin = Join-Path $InstallDir ("dotrack.exe." + [Guid]::NewGuid().ToString('N') + '.tmp')
-
-    Copy-Item -LiteralPath $extractedBin -Destination $stagedBin -Force
-    Move-Item -LiteralPath $stagedBin -Destination $targetBin -Force
-    $stagedBin = $null
-
-    Write-Host "==> Installed $targetBin"
 
     if (-not $NoPathUpdate) {
         Add-ToUserPathIdempotent -Directory $InstallDir
@@ -209,6 +278,10 @@ try {
 
     foreach ($pluginId in $With) {
         if ([string]::IsNullOrWhiteSpace($pluginId)) { continue }
+        if (-not $Force -and (Test-DotrackPluginReady -BinaryPath $targetBin -PluginId $pluginId)) {
+            Write-Host "==> Plugin '$pluginId' is already installed/bundled; skipping (use -Force to reinstall)."
+            continue
+        }
         Write-Host "==> Installing plugin '$pluginId'..."
         & $targetBin plugin install $pluginId
         if ($LASTEXITCODE -ne 0) {
@@ -220,7 +293,7 @@ finally {
     if ($stagedBin -and (Test-Path -LiteralPath $stagedBin)) {
         Remove-Item -LiteralPath $stagedBin -Force -ErrorAction SilentlyContinue
     }
-    if (Test-Path -LiteralPath $tmpDir) {
+    if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {
         Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

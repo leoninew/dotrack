@@ -198,6 +198,120 @@ public sealed class LayeredConfigurationTests : IDisposable
         Assert.Throws<CommandUsageException>(() => ConfigKeyNormalizer.ValidateProfileName(invalidProfile));
     }
 
+    [Fact]
+    public void Load_BundledDefaultLayer_SitsBetweenDefaultAndBaseConfig_AndHandlesMissingAndCorruptFiles()
+    {
+        var paths = HostPathsResolver.Resolve(explicitHomeDirectory: _tempRoot);
+        var bundledDir = Path.Combine(_tempRoot, "bundled-defaults");
+        var emptyEnv = new Dictionary<string, string?>();
+
+        // Missing bundled defaults directory/file is silently skipped.
+        var missingSnap = LayeredConfigurationLoader.Load(
+            paths,
+            Stage0ArgumentParser.Parse([], static _ => null),
+            defaults: new Dictionary<string, string> { ["k:default"] = "def" },
+            getAllEnvironmentVariables: () => emptyEnv,
+            bundledDefaultsDirectory: bundledDir);
+        AssertEntry(missingSnap, "k:default", "def", "Default");
+        Assert.Equal("default", missingSnap.ActiveProfile);
+
+        // Bundled defaults override Default, are overridden by BaseConfig -> Profile -> Env -> CLI.
+        Directory.CreateDirectory(bundledDir);
+        JsonConfigFileStore.SetValues(Path.Combine(bundledDir, "config.json"), new Dictionary<string, string>
+        {
+            ["activeProfile"] = "portable",
+            ["k:default"] = "from-bundled",
+            ["k:bundledOnly"] = "bundled-val",
+            ["k:baseOverride"] = "from-bundled",
+        });
+
+        var bundledOnlySnap = LayeredConfigurationLoader.Load(
+            paths,
+            Stage0ArgumentParser.Parse([], static _ => null),
+            defaults: new Dictionary<string, string> { ["k:default"] = "def" },
+            getAllEnvironmentVariables: () => emptyEnv,
+            bundledDefaultsDirectory: bundledDir);
+        AssertEntry(bundledOnlySnap, "k:default", "from-bundled", "BundledDefault");
+        AssertEntry(bundledOnlySnap, "k:bundledOnly", "bundled-val", "BundledDefault");
+        Assert.Equal("portable", bundledOnlySnap.ActiveProfile);
+        Assert.Equal("BundledDefault", bundledOnlySnap.ActiveProfileSource);
+
+        // BaseConfig overrides BundledDefault including activeProfile.
+        JsonConfigFileStore.SetValues(paths.BaseConfigFilePath, new Dictionary<string, string>
+        {
+            ["activeProfile"] = "user-profile",
+            ["k:baseOverride"] = "from-base",
+        });
+        var overriddenSnap = LayeredConfigurationLoader.Load(
+            paths,
+            Stage0ArgumentParser.Parse([], static _ => null),
+            defaults: new Dictionary<string, string> { ["k:default"] = "def" },
+            getAllEnvironmentVariables: () => emptyEnv,
+            bundledDefaultsDirectory: bundledDir);
+        AssertEntry(overriddenSnap, "k:baseOverride", "from-base", "BaseConfig");
+        AssertEntry(overriddenSnap, "k:bundledOnly", "bundled-val", "BundledDefault");
+        Assert.Equal("user-profile", overriddenSnap.ActiveProfile);
+        Assert.Equal("BaseConfig", overriddenSnap.ActiveProfileSource);
+
+        // Malformed bundled defaults/config.json throws ConfigurationFileException.
+        File.WriteAllText(Path.Combine(bundledDir, "config.json"), "{ not-json ");
+        var corruptEx = Assert.Throws<ConfigurationFileException>(() =>
+            LayeredConfigurationLoader.Load(
+                paths,
+                Stage0ArgumentParser.Parse([], static _ => null),
+                getAllEnvironmentVariables: () => emptyEnv,
+                bundledDefaultsDirectory: bundledDir));
+        Assert.Equal(Path.Combine(bundledDir, "config.json"), corruptEx.FilePath);
+    }
+
+    [Fact]
+    public async Task DotrackHostBuilder_UseBundledDefaultsDirectory_AppliesInConfigListAndCanBeDisabled()
+    {
+        var bundledDir = Path.Combine(_tempRoot, "app-defaults");
+        Directory.CreateDirectory(bundledDir);
+        JsonConfigFileStore.SetValues(Path.Combine(bundledDir, "config.json"), new Dictionary<string, string>
+        {
+            ["sample:endpoint"] = "https://bundled.example.invalid",
+        });
+
+        using (var stdout = new StringWriter())
+        using (var stderr = new StringWriter())
+        {
+            var code = await new Dotrack.Core.Hosting.DotrackHostBuilder()
+                .UseHomeDirectory(_tempRoot)
+                .UseBundledDefaultsDirectory(bundledDir)
+                .UseStandardOutput(stdout)
+                .UseStandardError(stderr)
+                .RunAsync(["config", "list", "--show-source", "--output", "json"]);
+
+            Assert.Equal(ExitCodes.Success, code);
+            Assert.Empty(stderr.ToString());
+            using var doc = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            var entry = doc.RootElement.GetProperty("entries").EnumerateArray()
+                .Single(e => e.GetProperty("key").GetString() == "sample:endpoint");
+            Assert.Equal("https://bundled.example.invalid", entry.GetProperty("value").GetString());
+            Assert.Equal("BundledDefault", entry.GetProperty("source").GetString());
+        }
+
+        // Passing null disables bundled defaults loading.
+        using (var stdout = new StringWriter())
+        using (var stderr = new StringWriter())
+        {
+            var code = await new Dotrack.Core.Hosting.DotrackHostBuilder()
+                .UseHomeDirectory(_tempRoot)
+                .UseBundledDefaultsDirectory(null)
+                .UseStandardOutput(stdout)
+                .UseStandardError(stderr)
+                .RunAsync(["config", "list", "--show-source", "--output", "json"]);
+
+            Assert.Equal(ExitCodes.Success, code);
+            using var doc = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+            Assert.DoesNotContain(
+                doc.RootElement.GetProperty("entries").EnumerateArray(),
+                e => e.GetProperty("key").GetString() == "sample:endpoint");
+        }
+    }
+
     private static void AssertEntry(
         LayeredConfigurationSnapshot snapshot,
         string key,

@@ -15,6 +15,7 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
 {
     private readonly PluginRegistryStore _registryStore;
     private readonly string _hostTargetFramework;
+    private readonly string? _bundledPluginsDirectory;
     private readonly Dictionary<string, PluginLoadContext> _loadedContexts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Assembly> _loadedAssemblies = new(StringComparer.OrdinalIgnoreCase);
 
@@ -24,13 +25,18 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
     /// <param name="registryStore">Optional registry store.</param>
     /// <param name="commandIndex">Optional command index provider.</param>
     /// <param name="hostTargetFramework">Optional host TFM override for cross-TFM testing (defaults to current runtime TFM).</param>
+    /// <param name="bundledPluginsDirectory">Optional read-only bundled plugins directory.</param>
     public IsolatedPluginRuntime(
         PluginRegistryStore? registryStore = null,
         ICommandIndexProvider? commandIndex = null,
-        string? hostTargetFramework = null)
+        string? hostTargetFramework = null,
+        string? bundledPluginsDirectory = null)
     {
         _registryStore = registryStore ?? new PluginRegistryStore();
-        CommandIndex = commandIndex ?? new FileCommandIndexProvider(_registryStore);
+        _bundledPluginsDirectory = string.IsNullOrWhiteSpace(bundledPluginsDirectory)
+            ? null
+            : bundledPluginsDirectory.Trim();
+        CommandIndex = commandIndex ?? new FileCommandIndexProvider(_registryStore, _bundledPluginsDirectory);
         _hostTargetFramework = string.IsNullOrWhiteSpace(hostTargetFramework)
             ? TargetFrameworkSelector.CurrentHostTargetFramework
             : hostTargetFramework.Trim();
@@ -61,11 +67,29 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
         context.Services.AddSingleton<IPluginRuntime>(this);
         context.Services.AddSingleton(context.Options);
 
+        var effectiveBundledDir = ResolveEffectiveBundledPluginsDirectory(context.Options);
+
         // Stage 1: Load command index cache only — ZERO PluginLoadContext created.
         IReadOnlyList<CommandIndexEntry> indexedEntries;
         try
         {
-            indexedEntries = CommandIndex.GetEntries(context.Paths);
+            if (CommandIndex is FileCommandIndexProvider fileProvider)
+            {
+                indexedEntries = fileProvider.GetEntries(
+                    context.Paths,
+                    effectiveBundledDir,
+                    context.Host.HostApiVersion,
+                    out var duplicateWarnings);
+
+                foreach (var warning in duplicateWarnings)
+                {
+                    context.StandardError.WriteLine($"Warning: {warning}");
+                }
+            }
+            else
+            {
+                indexedEntries = CommandIndex.GetEntries(context.Paths);
+            }
         }
         catch (Exception ex) when (ex is PluginRegistryException or IOException)
         {
@@ -97,13 +121,14 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
         }
 
         // Stage 2: Activate ONLY the single matched plugin on demand.
-        ActivateSinglePlugin(context, indexedEntries, matchedEntry);
+        ActivateSinglePlugin(context, indexedEntries, matchedEntry, effectiveBundledDir);
     }
 
     private void ActivateSinglePlugin(
         PluginInitializationContext context,
         IReadOnlyList<CommandIndexEntry> allIndexedEntries,
-        CommandIndexEntry matchedEntry)
+        CommandIndexEntry matchedEntry,
+        string? effectiveBundledDir)
     {
         var pluginId = matchedEntry.PluginId;
         var ownedEntries = allIndexedEntries
@@ -116,28 +141,34 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
                 context,
                 ownedEntries,
                 pluginId,
-                "Host did not supply an IPluginBuilder for Stage 2 plugin activation.");
+                "Host did not supply an IPluginBuilder for Stage 2 plugin activation.",
+                isBundled: false);
             return;
         }
 
         PluginRegistryEntry? registryEntry;
         try
         {
-            var registryDoc = _registryStore.LoadRegistry(context.Paths);
+            var registryDoc = _registryStore.LoadEffectiveRegistry(
+                context.Paths,
+                effectiveBundledDir,
+                context.Host.HostApiVersion);
             registryEntry = registryDoc.Plugins.FirstOrDefault(p =>
                 string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception ex) when (ex is PluginRegistryException or IOException)
         {
-            FailAndDegrade(context, ownedEntries, pluginId, $"Failed to read plugin registry: {ex.Message}");
+            FailAndDegrade(context, ownedEntries, pluginId, $"Failed to read plugin registry: {ex.Message}", isBundled: false);
             return;
         }
 
         if (registryEntry is null)
         {
-            FailAndDegrade(context, ownedEntries, pluginId, $"Plugin '{pluginId}' is present in command index but missing from plugins.json.");
+            FailAndDegrade(context, ownedEntries, pluginId, $"Plugin '{pluginId}' is present in command index but missing from plugins.json.", isBundled: false);
             return;
         }
+
+        var isBundled = registryEntry.InstallKind == PluginInstallKind.Bundled;
 
         if (!registryEntry.Enabled || registryEntry.Status == PluginStatus.Degraded)
         {
@@ -145,7 +176,8 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
                 context,
                 ownedEntries,
                 pluginId,
-                registryEntry.DegradedReason ?? $"Plugin '{pluginId}' is currently {registryEntry.Status}.");
+                registryEntry.DegradedReason ?? $"Plugin '{pluginId}' is currently {registryEntry.Status}.",
+                isBundled);
             return;
         }
 
@@ -155,7 +187,8 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
                 context,
                 ownedEntries,
                 pluginId,
-                $"Plugin directory '{registryEntry.InstallPath}' does not exist.");
+                $"Plugin directory '{registryEntry.InstallPath}' does not exist.",
+                isBundled);
             return;
         }
 
@@ -166,7 +199,8 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
                 context,
                 ownedEntries,
                 pluginId,
-                $"Manifest '{manifestPath}' is missing.");
+                $"Manifest '{manifestPath}' is missing.",
+                isBundled);
             return;
         }
 
@@ -177,7 +211,7 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
         }
         catch (Exception ex) when (ex is ManifestException or IOException)
         {
-            FailAndDegrade(context, ownedEntries, pluginId, $"Invalid or corrupted manifest: {ex.Message}");
+            FailAndDegrade(context, ownedEntries, pluginId, $"Invalid or corrupted manifest: {ex.Message}", isBundled);
             return;
         }
 
@@ -190,11 +224,11 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
         if (!validation.IsValid)
         {
             var prefix = validation.IsIncompatibleApi ? "incompatible-api: " : "invalid-manifest: ";
-            FailAndDegrade(context, ownedEntries, pluginId, prefix + string.Join("; ", validation.Errors));
+            FailAndDegrade(context, ownedEntries, pluginId, prefix + string.Join("; ", validation.Errors), isBundled);
             return;
         }
 
-        // Verify SHA-256 integrity matching the exact file set for Installed vs Linked plugins.
+        // Verify SHA-256 integrity matching the exact file set for Installed/Bundled vs Linked plugins.
         Func<string, bool> payloadFilter = registryEntry.InstallKind == PluginInstallKind.Linked
             ? static relative => !(relative.IndexOf('/') < 0 && SharedContractWhitelist.IsShared(relative))
             : static relative => relative.StartsWith("dotrack/", StringComparison.OrdinalIgnoreCase);
@@ -205,7 +239,7 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
                 out var integrityError,
                 payloadFilter))
         {
-            FailAndDegrade(context, ownedEntries, pluginId, $"integrity-check-failed: {integrityError}");
+            FailAndDegrade(context, ownedEntries, pluginId, $"integrity-check-failed: {integrityError}", isBundled);
             return;
         }
 
@@ -216,7 +250,8 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
                 context,
                 ownedEntries,
                 pluginId,
-                $"incompatible-tfm: {targetSelection.ErrorMessage}");
+                $"incompatible-tfm: {targetSelection.ErrorMessage}",
+                isBundled);
             return;
         }
 
@@ -225,7 +260,7 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
 
         if (!File.Exists(fullAssemblyPath))
         {
-            FailAndDegrade(context, ownedEntries, pluginId, $"Plugin entry assembly '{fullAssemblyPath}' is missing.");
+            FailAndDegrade(context, ownedEntries, pluginId, $"Plugin entry assembly '{fullAssemblyPath}' is missing.", isBundled);
             return;
         }
 
@@ -280,29 +315,46 @@ public sealed class IsolatedPluginRuntime : IPluginRuntime
                 context,
                 ownedEntries,
                 pluginId,
-                $"activation-failed: {ex.GetType().Name}: {ex.Message}");
+                $"activation-failed: {ex.GetType().Name}: {ex.Message}",
+                isBundled);
         }
+    }
+
+    private string? ResolveEffectiveBundledPluginsDirectory(PluginHostOptions? options)
+    {
+        if (options is not null && !string.IsNullOrWhiteSpace(options.BundledPluginsDirectory))
+        {
+            return options.BundledPluginsDirectory.Trim();
+        }
+
+        return _bundledPluginsDirectory;
     }
 
     private void FailAndDegrade(
         PluginInitializationContext context,
         IReadOnlyList<CommandIndexEntry> ownedEntries,
         string pluginId,
-        string reason)
+        string reason,
+        bool isBundled)
     {
-        try
+        if (!isBundled)
         {
-            _registryStore.MarkDegraded(context.Paths, pluginId, reason);
-        }
-        catch (Exception ex) when (ex is PluginRegistryException or IOException)
-        {
-            context.StandardError.WriteLine(
-                $"Warning: unable to persist degraded state for plugin '{pluginId}': {ex.Message}");
+            try
+            {
+                _registryStore.MarkDegraded(context.Paths, pluginId, reason);
+            }
+            catch (Exception ex) when (ex is PluginRegistryException or IOException)
+            {
+                context.StandardError.WriteLine(
+                    $"Warning: unable to persist degraded state for plugin '{pluginId}': {ex.Message}");
+            }
         }
 
-        var diagnostic =
-            $"Plugin '{pluginId}' is degraded and cannot be loaded: {reason} " +
-            $"Run '{context.Host.CommandName} plugin uninstall {pluginId}' or reinstall a compatible version.";
+        var diagnostic = isBundled
+            ? $"Bundled plugin '{pluginId}' is degraded and cannot be loaded: {reason} " +
+              $"Reinstall the {context.Host.ApplicationName} bundle or install a user override via '{context.Host.CommandName} plugin install {pluginId}'."
+            : $"Plugin '{pluginId}' is degraded and cannot be loaded: {reason} " +
+              $"Run '{context.Host.CommandName} plugin uninstall {pluginId}' or reinstall a compatible version.";
 
         RemovePluginPlaceholders(context, ownedEntries);
 

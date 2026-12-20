@@ -1,6 +1,7 @@
 using Dotrack.Abstractions.Commands;
 using Dotrack.Abstractions.Output;
 using Dotrack.Plugins.Installation;
+using Dotrack.Plugins.Registry;
 
 namespace Dotrack.Plugins.Commands;
 
@@ -39,7 +40,7 @@ public sealed class PluginUnlinkCommand(LocalPluginManager manager) : CommandBas
             context.Output.WriteResultLine($"Unlinked plugin '{removed.Id}' (local directory preserved: {removed.InstallPath}).");
             return Task.FromResult(ExitCodes.Success);
         }
-        catch (PluginOperationException ex)
+        catch (Exception ex) when (ex is PluginOperationException or PluginRegistryException)
         {
             context.Output.WriteError(ex.Message);
             return Task.FromResult(ExitCodes.RuntimeError);

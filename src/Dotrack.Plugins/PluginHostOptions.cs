@@ -20,4 +20,12 @@ public sealed class PluginHostOptions
     /// Gets or sets an optional default NuGet source URL for white-label hosts.
     /// </summary>
     public string? DefaultSourceUrl { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional read-only directory containing bundled plugins arranged as
+    /// <c>&lt;BundledPluginsDirectory&gt;/&lt;pluginId&gt;/dotrack-plugin.json</c>.
+    /// Defaults to <see langword="null"/> on raw <see cref="PluginHostOptions"/> instances;
+    /// <c>DotrackApplication.CreateHostBuilder</c> defaults it to <c>Path.Combine(AppContext.BaseDirectory, "bundled-plugins")</c>.
+    /// </summary>
+    public string? BundledPluginsDirectory { get; set; }
 }

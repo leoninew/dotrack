@@ -6,9 +6,13 @@ namespace Dotrack.Plugins.Diagnostics;
 /// Checks host directory existence/read-write accessibility and POSIX <c>0600</c> permissions on <c>credentials.json</c>.
 /// </summary>
 public sealed class EnvironmentAndPathsDoctorCheck(
-    IFilePermissionProvider? permissionProvider = null) : IDoctorCheck
+    IFilePermissionProvider? permissionProvider = null,
+    string? bundledPluginsDirectory = null,
+    string? bundledDefaultsDirectory = null) : IDoctorCheck
 {
     private readonly IFilePermissionProvider _permissions = permissionProvider ?? OsFilePermissionProvider.Instance;
+    private readonly string? _bundledPluginsDirectory = string.IsNullOrWhiteSpace(bundledPluginsDirectory) ? null : bundledPluginsDirectory.Trim();
+    private readonly string? _bundledDefaultsDirectory = string.IsNullOrWhiteSpace(bundledDefaultsDirectory) ? null : bundledDefaultsDirectory.Trim();
 
     /// <inheritdoc />
     public string Category => "environment";
@@ -30,6 +34,36 @@ public sealed class EnvironmentAndPathsDoctorCheck(
             CheckDirectory("paths.plugins", "PluginsDirectory", context.Paths.PluginsDirectory),
             CheckCredentialsPermissions(context),
         };
+
+        if (!string.IsNullOrWhiteSpace(_bundledDefaultsDirectory) && Directory.Exists(_bundledDefaultsDirectory))
+        {
+            var bundledConfigPath = Path.Combine(_bundledDefaultsDirectory, "config.json");
+            results.Add(new DoctorCheckResult(
+                Category,
+                "paths.bundled-defaults",
+                DoctorCheckStatus.Pass,
+                File.Exists(bundledConfigPath)
+                    ? $"Bundled defaults directory '{_bundledDefaultsDirectory}' detected (config.json present, read-only)."
+                    : $"Bundled defaults directory '{_bundledDefaultsDirectory}' detected (no config.json).",
+                Details: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["path"] = _bundledDefaultsDirectory,
+                    ["hasConfig"] = File.Exists(bundledConfigPath) ? "true" : "false",
+                }));
+        }
+
+        if (!string.IsNullOrWhiteSpace(_bundledPluginsDirectory) && Directory.Exists(_bundledPluginsDirectory))
+        {
+            results.Add(new DoctorCheckResult(
+                Category,
+                "paths.bundled-plugins",
+                DoctorCheckStatus.Pass,
+                $"Bundled plugins directory '{_bundledPluginsDirectory}' detected (read-only).",
+                Details: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["path"] = _bundledPluginsDirectory,
+                }));
+        }
 
         return Task.FromResult<IReadOnlyList<DoctorCheckResult>>(results);
     }

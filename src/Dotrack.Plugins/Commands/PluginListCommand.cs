@@ -51,7 +51,9 @@ public sealed class PluginListCommand(LocalPluginManager manager) : CommandBase<
                     ? "disabled"
                     : plugin.InstallKind == PluginInstallKind.Linked
                         ? "linked"
-                        : "enabled";
+                        : plugin.InstallKind == PluginInstallKind.Bundled
+                            ? "bundled"
+                            : "enabled";
             var commands = plugin.Commands.Count > 0
                 ? string.Join(", ", plugin.Commands.Select(static c => c.Name))
                 : "(none)";

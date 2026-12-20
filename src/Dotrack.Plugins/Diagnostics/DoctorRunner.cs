@@ -28,15 +28,17 @@ public sealed class DoctorRunner
         PluginSourceStore? sourceStore = null,
         NuGetConfigSourceReader? nuGetConfigReader = null,
         AuthenticatedSourceRepositoryFactory? repositoryFactory = null,
-        PluginRegistryStore? registryStore = null)
+        PluginRegistryStore? registryStore = null,
+        string? bundledPluginsDirectory = null,
+        string? bundledDefaultsDirectory = null)
     {
         return
         [
-            new EnvironmentAndPathsDoctorCheck(permissionProvider),
+            new EnvironmentAndPathsDoctorCheck(permissionProvider, bundledPluginsDirectory, bundledDefaultsDirectory),
             new ConfigurationDoctorCheck(),
             new SourcesDoctorCheck(sourceStore, nuGetConfigReader, repositoryFactory),
-            new PluginsIntegrityDoctorCheck(registryStore),
-            new CommandIndexDoctorCheck(registryStore),
+            new PluginsIntegrityDoctorCheck(registryStore, bundledPluginsDirectory),
+            new CommandIndexDoctorCheck(registryStore, bundledPluginsDirectory),
         ];
     }
 

@@ -16,18 +16,23 @@ public sealed class LocalPluginManager
 
     private readonly PluginRegistryStore _registryStore;
     private readonly string _hostTargetFramework;
+    private readonly string? _bundledPluginsDirectory;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LocalPluginManager"/> class.
     /// </summary>
     public LocalPluginManager(
         PluginRegistryStore? registryStore = null,
-        string? hostTargetFramework = null)
+        string? hostTargetFramework = null,
+        string? bundledPluginsDirectory = null)
     {
         _registryStore = registryStore ?? new PluginRegistryStore();
         _hostTargetFramework = string.IsNullOrWhiteSpace(hostTargetFramework)
             ? TargetFrameworkSelector.CurrentHostTargetFramework
             : hostTargetFramework.Trim();
+        _bundledPluginsDirectory = string.IsNullOrWhiteSpace(bundledPluginsDirectory)
+            ? null
+            : bundledPluginsDirectory.Trim();
     }
 
     /// <summary>
@@ -149,11 +154,13 @@ public sealed class LocalPluginManager
                     packageId);
             }
 
-            // 5. Check top-level command conflicts against reserved host commands and other enabled plugins.
+            // 5. Check top-level command conflicts against reserved host commands and other enabled plugins (including bundled).
+            // Installing the SAME id as a bundled plugin is allowed so user packages smoothly override bundled ones.
             var existingRegistry = _registryStore.LoadRegistry(paths);
+            var effectiveRegistry = _registryStore.LoadEffectiveRegistry(paths, _bundledPluginsDirectory, host.HostApiVersion);
             try
             {
-                PluginRegistryStore.ValidateTopLevelCommandConflicts(existingRegistry, manifest.Id, manifest.Commands);
+                PluginRegistryStore.ValidateTopLevelCommandConflicts(effectiveRegistry, manifest.Id, manifest.Commands);
             }
             catch (PluginCommandConflictException ex)
             {
@@ -304,9 +311,10 @@ public sealed class LocalPluginManager
         }
 
         var existingRegistry = _registryStore.LoadRegistry(paths);
+        var effectiveRegistry = _registryStore.LoadEffectiveRegistry(paths, _bundledPluginsDirectory, host.HostApiVersion);
         try
         {
-            PluginRegistryStore.ValidateTopLevelCommandConflicts(existingRegistry, manifest.Id, manifest.Commands);
+            PluginRegistryStore.ValidateTopLevelCommandConflicts(effectiveRegistry, manifest.Id, manifest.Commands);
         }
         catch (PluginCommandConflictException ex)
         {
@@ -343,7 +351,7 @@ public sealed class LocalPluginManager
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
 
         var registry = _registryStore.LoadRegistry(paths);
-        var entry = FindEntryOrThrow(registry, pluginId);
+        var entry = FindUserEntryOrRejectBundled(registry, pluginId, "unlinked");
 
         if (entry.InstallKind != PluginInstallKind.Linked)
         {
@@ -357,26 +365,27 @@ public sealed class LocalPluginManager
     }
 
     /// <summary>
-    /// Lists all registered plugins ordered deterministically by identifier.
+    /// Lists all effective plugins (persisted user entries merged with read-only bundled plugins, user winning on same id)
+    /// ordered deterministically by identifier.
     /// </summary>
     public IReadOnlyList<PluginRegistryEntry> List(IHostPaths paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        var registry = _registryStore.LoadRegistry(paths);
+        var registry = _registryStore.LoadEffectiveRegistry(paths, _bundledPluginsDirectory, HostApiVersion.Current);
         return registry.Plugins
             .OrderBy(static p => p.Id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 
     /// <summary>
-    /// Retrieves detailed registry and manifest metadata for a single plugin.
+    /// Retrieves detailed registry and manifest metadata for a single plugin (user override or read-only bundled).
     /// </summary>
     public PluginInfoResult GetInfo(IHostPaths paths, string pluginId)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
 
-        var registry = _registryStore.LoadRegistry(paths);
+        var registry = _registryStore.LoadEffectiveRegistry(paths, _bundledPluginsDirectory, HostApiVersion.Current);
         var entry = FindEntryOrThrow(registry, pluginId);
 
         PluginManifest? manifest = null;
@@ -412,9 +421,14 @@ public sealed class LocalPluginManager
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
 
+        var userRegistry = _registryStore.LoadRegistry(paths);
+        var userEntry = FindUserEntryOrRejectBundled(userRegistry, pluginId, "enabled");
+
         try
         {
-            if (!_registryStore.SetEnabled(paths, pluginId, enabled: true))
+            var effectiveRegistry = _registryStore.LoadEffectiveRegistry(paths, _bundledPluginsDirectory, HostApiVersion.Current);
+            PluginRegistryStore.ValidateTopLevelCommandConflicts(effectiveRegistry, userEntry.Id, userEntry.Commands);
+            if (!_registryStore.SetEnabled(paths, userEntry.Id, enabled: true))
             {
                 throw new PluginOperationException($"Plugin '{pluginId}' is not installed.", pluginId);
             }
@@ -425,7 +439,7 @@ public sealed class LocalPluginManager
         }
 
         var updated = _registryStore.LoadRegistry(paths);
-        return FindEntryOrThrow(updated, pluginId);
+        return FindEntryOrThrow(updated, userEntry.Id);
     }
 
     /// <summary>
@@ -436,17 +450,21 @@ public sealed class LocalPluginManager
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
 
-        if (!_registryStore.SetEnabled(paths, pluginId, enabled: false))
+        var userRegistry = _registryStore.LoadRegistry(paths);
+        var userEntry = FindUserEntryOrRejectBundled(userRegistry, pluginId, "disabled");
+
+        if (!_registryStore.SetEnabled(paths, userEntry.Id, enabled: false))
         {
             throw new PluginOperationException($"Plugin '{pluginId}' is not installed.", pluginId);
         }
 
         var updated = _registryStore.LoadRegistry(paths);
-        return FindEntryOrThrow(updated, pluginId);
+        return FindEntryOrThrow(updated, userEntry.Id);
     }
 
     /// <summary>
-    /// Uninstalls a plugin (even if <see cref="PluginStatus.Degraded"/> or its directory is missing/corrupted).
+    /// Uninstalls a user-installed or linked plugin (even if <see cref="PluginStatus.Degraded"/> or its directory is missing/corrupted).
+    /// Rejects read-only bundled-only plugins with <see cref="PluginRegistryException"/> without deleting bundled files.
     /// Removes registry/index entries first, then deletes versioned storage for installed plugins (never deletes linked directories).
     /// </summary>
     public PluginUninstallResult Uninstall(IHostPaths paths, string pluginId)
@@ -455,7 +473,7 @@ public sealed class LocalPluginManager
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
 
         var registry = _registryStore.LoadRegistry(paths);
-        var entry = FindEntryOrThrow(registry, pluginId);
+        var entry = FindUserEntryOrRejectBundled(registry, pluginId, "uninstalled");
         var warnings = new List<string>();
 
         // Always update registry and command index first so broken/locked plugins are cleanly detached.
@@ -759,6 +777,36 @@ public sealed class LocalPluginManager
         }
 
         return !File.Exists(path);
+    }
+
+    private PluginRegistryEntry FindUserEntryOrRejectBundled(
+        PluginRegistryDocument userRegistry,
+        string pluginId,
+        string actionVerb)
+    {
+        var trimmed = pluginId.Trim();
+        var userEntry = userRegistry.Plugins.FirstOrDefault(p =>
+            string.Equals(p.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+
+        if (userEntry is not null)
+        {
+            return userEntry;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_bundledPluginsDirectory))
+        {
+            var discovered = BundledPluginDiscovery.Discover(_bundledPluginsDirectory);
+            var bundledEntry = discovered.Plugins.FirstOrDefault(p =>
+                string.Equals(p.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+
+            if (bundledEntry is not null)
+            {
+                throw new PluginRegistryException(
+                    $"Plugin '{bundledEntry.Id}' is a read-only bundled plugin and cannot be {actionVerb}. Install a user override with 'dotrack plugin install {bundledEntry.Id}' instead.");
+            }
+        }
+
+        throw new PluginOperationException($"Plugin '{trimmed}' is not installed.", trimmed);
     }
 
     private static PluginRegistryEntry FindEntryOrThrow(PluginRegistryDocument registry, string pluginId)

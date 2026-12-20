@@ -58,6 +58,63 @@ public sealed class PluginRegistryStore
     }
 
     /// <summary>
+    /// Loads <c>plugins.json</c> merged with read-only bundled plugins discovered under <paramref name="bundledPluginsDirectory"/>.
+    /// Persisted user entries (<see cref="PluginInstallKind.Installed"/> / <see cref="PluginInstallKind.Linked"/>)
+    /// always take precedence over bundled plugins with the same identifier.
+    /// Never writes bundled plugins to <c>plugins.json</c>.
+    /// </summary>
+    public PluginRegistryDocument LoadEffectiveRegistry(
+        IHostPaths paths,
+        string? bundledPluginsDirectory,
+        HostApiVersion? hostApiVersion = null)
+    {
+        return LoadEffectiveRegistryWithWarnings(paths, bundledPluginsDirectory, hostApiVersion).Document;
+    }
+
+    /// <summary>
+    /// Loads <c>plugins.json</c> merged with read-only bundled plugins together with any duplicate-id warnings.
+    /// Never writes bundled plugins to <c>plugins.json</c>.
+    /// </summary>
+    public (PluginRegistryDocument Document, IReadOnlyList<string> DuplicateWarnings) LoadEffectiveRegistryWithWarnings(
+        IHostPaths paths,
+        string? bundledPluginsDirectory,
+        HostApiVersion? hostApiVersion = null)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var userDocument = LoadRegistry(paths);
+        if (string.IsNullOrWhiteSpace(bundledPluginsDirectory))
+        {
+            return (userDocument, []);
+        }
+
+        var discovered = BundledPluginDiscovery.Discover(bundledPluginsDirectory, hostApiVersion);
+        if (discovered.Plugins.Count == 0 && discovered.DuplicateWarnings.Count == 0)
+        {
+            return (userDocument, []);
+        }
+
+        var merged = new PluginRegistryDocument
+        {
+            SchemaVersion = userDocument.SchemaVersion,
+            Plugins = [.. userDocument.Plugins],
+        };
+
+        var userPluginIds = new HashSet<string>(
+            userDocument.Plugins.Select(static p => p.Id),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var bundled in discovered.Plugins)
+        {
+            if (!userPluginIds.Contains(bundled.Id))
+            {
+                merged.Plugins.Add(bundled);
+            }
+        }
+
+        return (merged, discovered.DuplicateWarnings);
+    }
+
+    /// <summary>
     /// Loads <c>command-index.json</c>, returning <see langword="null"/> if the index file does not exist.
     /// </summary>
     public CommandIndexDocument? LoadCommandIndex(IHostPaths paths)

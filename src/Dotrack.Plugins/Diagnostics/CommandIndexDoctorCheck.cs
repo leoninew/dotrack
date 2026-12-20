@@ -8,9 +8,13 @@ namespace Dotrack.Plugins.Diagnostics;
 /// detecting missing indexes, drift, orphan entries, reserved host command collisions, and cross-plugin conflicts.
 /// </summary>
 public sealed class CommandIndexDoctorCheck(
-    PluginRegistryStore? registryStore = null) : IDoctorCheck
+    PluginRegistryStore? registryStore = null,
+    string? bundledPluginsDirectory = null) : IDoctorCheck
 {
     private readonly PluginRegistryStore _registryStore = registryStore ?? new PluginRegistryStore();
+    private readonly string? _bundledPluginsDirectory = string.IsNullOrWhiteSpace(bundledPluginsDirectory)
+        ? null
+        : bundledPluginsDirectory.Trim();
 
     /// <inheritdoc />
     public string Category => "command-index";
@@ -64,6 +68,41 @@ public sealed class CommandIndexDoctorCheck(
 
         var conflicts = new List<string>();
         var claimedTokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // Pre-populate tokens from unshadowed healthy bundled plugins so user/bundled conflicts are reported,
+        // without expecting bundled plugin routes to be persisted in command-index.json.
+        if (!string.IsNullOrWhiteSpace(_bundledPluginsDirectory))
+        {
+            var userIds = new HashSet<string>(registry.Plugins.Select(static p => p.Id), StringComparer.OrdinalIgnoreCase);
+            var discoveredBundled = BundledPluginDiscovery.Discover(_bundledPluginsDirectory, context.Host.HostApiVersion);
+            foreach (var bundled in discoveredBundled.Plugins)
+            {
+                if (userIds.Contains(bundled.Id) || !bundled.Enabled || bundled.Status != PluginStatus.Healthy)
+                {
+                    continue;
+                }
+
+                foreach (var cmd in bundled.Commands)
+                {
+                    foreach (var token in cmd.Aliases.Prepend(cmd.Name))
+                    {
+                        if (ReservedHostCommands.IsReserved(token))
+                        {
+                            conflicts.Add($"bundled plugin '{bundled.Id}' declares reserved host command '{token}'");
+                        }
+                        else if (claimedTokens.TryGetValue(token, out var owner) &&
+                                 !string.Equals(owner, bundled.Id, StringComparison.OrdinalIgnoreCase))
+                        {
+                            conflicts.Add($"command '{token}' conflicts between bundled plugins '{owner}' and '{bundled.Id}'");
+                        }
+                        else
+                        {
+                            claimedTokens[token] = bundled.Id;
+                        }
+                    }
+                }
+            }
+        }
 
         foreach (var plugin in activePlugins)
         {

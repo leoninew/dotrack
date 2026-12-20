@@ -13,6 +13,9 @@ public enum PluginInstallKind
 
     /// <summary>Directly linked to a local build output directory for development debugging (<c>plugin link</c>).</summary>
     Linked = 1,
+
+    /// <summary>Read-only plugin shipped alongside the host executable under <c>&lt;BundledPluginsDirectory&gt;/&lt;id&gt;/</c>.</summary>
+    Bundled = 2,
 }
 
 /// <summary>

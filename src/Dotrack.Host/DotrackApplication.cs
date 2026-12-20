@@ -35,8 +35,21 @@ public static class DotrackApplication
         ICommandStreams? standardStreams = null,
         ISecretStore? secretStore = null)
     {
+        var options = pluginOptions ?? new PluginHostOptions
+        {
+            BundledPluginsDirectory = Path.Combine(AppContext.BaseDirectory, "bundled-plugins"),
+        };
+        var bundledPluginsDirectory = string.IsNullOrWhiteSpace(options.BundledPluginsDirectory)
+            ? null
+            : options.BundledPluginsDirectory.Trim();
+        var bundledDefaultsDirectory = pluginOptions is null
+            ? Path.Combine(AppContext.BaseDirectory, "defaults")
+            : null;
+
         var registryStore = new PluginRegistryStore();
-        var localPluginManager = new LocalPluginManager(registryStore);
+        var localPluginManager = new LocalPluginManager(
+            registryStore,
+            bundledPluginsDirectory: bundledPluginsDirectory);
         var sourceStore = new PluginSourceStore();
         var credentialStore = new CrossPlatformCredentialStore();
         var nuGetConfigReader = new NuGetConfigSourceReader();
@@ -50,13 +63,16 @@ public static class DotrackApplication
             sourceStore,
             nuGetConfigReader,
             repositoryFactory,
-            registryStore);
+            registryStore,
+            bundledPluginsDirectory,
+            bundledDefaultsDirectory);
         var doctorRunner = new DoctorRunner(doctorChecks);
         var sourceInputProvider = environmentVariables is not null
             ? new EnvironmentDictionarySourceInputProvider(environmentVariables)
             : (ISourceInputProvider)ConsoleSourceInputProvider.Instance;
-        var runtime = pluginRuntime ?? new IsolatedPluginRuntime(registryStore);
-        var options = pluginOptions ?? new PluginHostOptions();
+        var runtime = pluginRuntime ?? new IsolatedPluginRuntime(
+            registryStore,
+            bundledPluginsDirectory: bundledPluginsDirectory);
 
         var builder = new DotrackHostBuilder()
             .UseApplicationName("Dotrack")

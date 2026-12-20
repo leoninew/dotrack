@@ -9,9 +9,13 @@ namespace Dotrack.Plugins.Diagnostics;
 /// without creating any <see cref="System.Runtime.Loader.AssemblyLoadContext"/>.
 /// </summary>
 public sealed class PluginsIntegrityDoctorCheck(
-    PluginRegistryStore? registryStore = null) : IDoctorCheck
+    PluginRegistryStore? registryStore = null,
+    string? bundledPluginsDirectory = null) : IDoctorCheck
 {
     private readonly PluginRegistryStore _registryStore = registryStore ?? new PluginRegistryStore();
+    private readonly string? _bundledPluginsDirectory = string.IsNullOrWhiteSpace(bundledPluginsDirectory)
+        ? null
+        : bundledPluginsDirectory.Trim();
 
     /// <inheritdoc />
     public string Category => "plugins";
@@ -26,7 +30,9 @@ public sealed class PluginsIntegrityDoctorCheck(
 
         var results = new List<DoctorCheckResult>();
         var registryPath = PluginDirectoryLayout.GetRegistryFilePath(context.Paths);
+        var discoveredBundled = BundledPluginDiscovery.Discover(_bundledPluginsDirectory, context.Host.HostApiVersion);
 
+        PluginRegistryDocument registry;
         if (!File.Exists(registryPath))
         {
             results.Add(new DoctorCheckResult(
@@ -35,41 +41,45 @@ public sealed class PluginsIntegrityDoctorCheck(
                 DoctorCheckStatus.Pass,
                 "No plugins registered yet.",
                 Details: new Dictionary<string, string>(StringComparer.Ordinal) { ["path"] = registryPath }));
-            return Task.FromResult<IReadOnlyList<DoctorCheckResult>>(results);
+            registry = new PluginRegistryDocument();
+        }
+        else
+        {
+            try
+            {
+                registry = _registryStore.LoadRegistry(context.Paths);
+            }
+            catch (Exception ex) when (ex is PluginRegistryException or IOException)
+            {
+                results.Add(new DoctorCheckResult(
+                    Category,
+                    "plugins.registry",
+                    DoctorCheckStatus.Fail,
+                    $"Plugin registry '{registryPath}' is unreadable or corrupted: {ex.Message}",
+                    Remediation: $"Repair or remove '{registryPath}' and reinstall plugins.",
+                    Details: new Dictionary<string, string>(StringComparer.Ordinal) { ["path"] = registryPath }));
+                AppendBundledChecks(results, discoveredBundled, userIds: new HashSet<string>(StringComparer.OrdinalIgnoreCase), context, cancellationToken, out _);
+                return Task.FromResult<IReadOnlyList<DoctorCheckResult>>(results);
+            }
+
+            if (registry.Plugins.Count == 0 && discoveredBundled.Plugins.Count == 0 && discoveredBundled.DuplicateWarnings.Count == 0)
+            {
+                results.Add(new DoctorCheckResult(
+                    Category,
+                    "plugins.registry",
+                    DoctorCheckStatus.Pass,
+                    $"Plugin registry '{registryPath}' is valid (0 plugins registered).",
+                    Details: new Dictionary<string, string>(StringComparer.Ordinal) { ["path"] = registryPath }));
+                return Task.FromResult<IReadOnlyList<DoctorCheckResult>>(results);
+            }
         }
 
-        PluginRegistryDocument registry;
-        try
-        {
-            registry = _registryStore.LoadRegistry(context.Paths);
-        }
-        catch (Exception ex) when (ex is PluginRegistryException or IOException)
-        {
-            results.Add(new DoctorCheckResult(
-                Category,
-                "plugins.registry",
-                DoctorCheckStatus.Fail,
-                $"Plugin registry '{registryPath}' is unreadable or corrupted: {ex.Message}",
-                Remediation: $"Repair or remove '{registryPath}' and reinstall plugins.",
-                Details: new Dictionary<string, string>(StringComparer.Ordinal) { ["path"] = registryPath }));
-            return Task.FromResult<IReadOnlyList<DoctorCheckResult>>(results);
-        }
-
-        if (registry.Plugins.Count == 0)
-        {
-            results.Add(new DoctorCheckResult(
-                Category,
-                "plugins.registry",
-                DoctorCheckStatus.Pass,
-                $"Plugin registry '{registryPath}' is valid (0 plugins registered).",
-                Details: new Dictionary<string, string>(StringComparer.Ordinal) { ["path"] = registryPath }));
-            return Task.FromResult<IReadOnlyList<DoctorCheckResult>>(results);
-        }
-
+        var userIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var degradedIds = new List<string>();
         foreach (var entry in registry.Plugins.OrderBy(static p => p.Id, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            userIds.Add(entry.Id);
             var result = CheckPluginEntry(entry, context);
             if (entry.Status == PluginStatus.Degraded)
             {
@@ -78,6 +88,9 @@ public sealed class PluginsIntegrityDoctorCheck(
 
             results.Add(result);
         }
+
+        AppendBundledChecks(results, discoveredBundled, userIds, context, cancellationToken, out var bundledDegradedIds);
+        degradedIds.AddRange(bundledDegradedIds);
 
         if (degradedIds.Count > 0)
         {
@@ -94,6 +107,42 @@ public sealed class PluginsIntegrityDoctorCheck(
         }
 
         return Task.FromResult<IReadOnlyList<DoctorCheckResult>>(results);
+    }
+
+    private void AppendBundledChecks(
+        List<DoctorCheckResult> results,
+        BundledPluginDiscoveryResult discovered,
+        HashSet<string> userIds,
+        DoctorContext context,
+        CancellationToken cancellationToken,
+        out List<string> degradedIds)
+    {
+        degradedIds = [];
+
+        foreach (var warning in discovered.DuplicateWarnings)
+        {
+            results.Add(new DoctorCheckResult(
+                Category,
+                "plugins.bundled.duplicate",
+                DoctorCheckStatus.Warn,
+                warning,
+                Remediation: "Remove duplicate plugin directories under the bundled-plugins directory so each plugin id appears once."));
+        }
+
+        foreach (var bundled in discovered.Plugins.OrderBy(static p => p.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (userIds.Contains(bundled.Id))
+            {
+                continue;
+            }
+
+            results.Add(CheckPluginEntry(bundled, context));
+            if (bundled.Status == PluginStatus.Degraded)
+            {
+                degradedIds.Add(bundled.Id);
+            }
+        }
     }
 
     private DoctorCheckResult CheckPluginEntry(PluginRegistryEntry entry, DoctorContext context)
@@ -190,9 +239,12 @@ public sealed class PluginsIntegrityDoctorCheck(
         List<string> issues,
         Dictionary<string, string> details)
     {
-        var remediation = entry.InstallKind == PluginInstallKind.Linked
-            ? $"Rebuild the linked plugin directory or run '{context.Host.CommandName} --no-plugin plugin unlink {entry.Id}'."
-            : $"Reinstall via '{context.Host.CommandName} plugin install {entry.Id}' or remove via '{context.Host.CommandName} --no-plugin plugin uninstall {entry.Id}'.";
+        var remediation = entry.InstallKind switch
+        {
+            PluginInstallKind.Linked => $"Rebuild the linked plugin directory or run '{context.Host.CommandName} --no-plugin plugin unlink {entry.Id}'.",
+            PluginInstallKind.Bundled => $"Reinstall the {context.Host.ApplicationName} bundle or install a user override via '{context.Host.CommandName} plugin install {entry.Id}'.",
+            _ => $"Reinstall via '{context.Host.CommandName} plugin install {entry.Id}' or remove via '{context.Host.CommandName} --no-plugin plugin uninstall {entry.Id}'.",
+        };
 
         return new DoctorCheckResult(
             Category,

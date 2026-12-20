@@ -200,7 +200,7 @@ for rid in "${VALID_RIDS[@]}"; do
     -p:PublishSingleFile=true \
     -p:IncludeNativeLibrariesForSelfExtract=true \
     -p:EnableCompressionInSingleFile=true \
-    -p:InvariantGlobalization=false \
+    -p:InvariantGlobalization=true \
     -p:PublishTrimmed=false \
     -p:PackAsTool=false \
     -p:DebugType=none \

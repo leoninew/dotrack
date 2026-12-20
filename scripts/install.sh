@@ -2,7 +2,7 @@
 # Dotrack one-line installer for Linux and macOS (POSIX sh compatible).
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --with dotrack-mirror-plugin
+#   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --with dotrack-plugin-mirror
 set -eu
 
 main() {
@@ -11,7 +11,12 @@ main() {
   INSTALL_DIR="${DOTRACK_INSTALL_DIR:-${HOME}/.local/bin}"
   BASE_URL="${DOTRACK_BASE_URL:-}"
   NO_PATH_HINT="false"
+  FORCE="false"
   WITH_PLUGINS=""
+
+  case "${DOTRACK_FORCE:-}" in
+    1|true|TRUE|yes|YES) FORCE="true" ;;
+  esac
 
   if [ -n "${DOTRACK_WITH:-}" ]; then
     OLD_IFS="$IFS"
@@ -64,6 +69,10 @@ $2"
         fi
         shift 2
         ;;
+      --force)
+        FORCE="true"
+        shift
+        ;;
       --no-path-hint)
         NO_PATH_HINT="true"
         shift
@@ -86,56 +95,68 @@ $2"
   VERSION="${VERSION#v}"
   [ -n "$VERSION" ] || die "failed to resolve Dotrack version"
 
-  if [ -z "$BASE_URL" ]; then
-    BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
-  fi
-  BASE_URL="${BASE_URL%/}"
-
-  ASSET="dotrack-${VERSION}-${RID}.tar.gz"
-  ARCHIVE_URL="${BASE_URL}/${ASSET}"
-  CHECKSUMS_URL="${BASE_URL}/checksums.txt"
-
-  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dotrack-install.XXXXXX")"
-  STAGED_BIN=""
-  trap 'rm -rf "$TMP_DIR" ${STAGED_BIN:+"$STAGED_BIN"}' EXIT INT TERM HUP
-
-  echo "==> Installing dotrack v${VERSION} (${RID}) into ${INSTALL_DIR}..."
-  download_file "$CHECKSUMS_URL" "${TMP_DIR}/checksums.txt"
-  download_file "$ARCHIVE_URL" "${TMP_DIR}/${ASSET}"
-
-  EXPECTED_HASH="$(awk -v target="$ASSET" '{
-    f = $2
-    sub(/^\*/, "", f)
-    if (f == target) {
-      print tolower($1)
-      exit
-    }
-  }' "${TMP_DIR}/checksums.txt")"
-
-  if [ -z "$EXPECTED_HASH" ]; then
-    die "checksum entry for '${ASSET}' not found in checksums.txt"
+  TARGET_BIN="${INSTALL_DIR}/dotrack"
+  SKIP_HOST_INSTALL="false"
+  if [ "$FORCE" != "true" ] && [ -x "$TARGET_BIN" ]; then
+    INSTALLED_VERSION="$(get_installed_version "$TARGET_BIN")"
+    if [ -n "$INSTALLED_VERSION" ] && [ "$INSTALLED_VERSION" = "$VERSION" ]; then
+      echo "==> dotrack v${VERSION} is already installed at ${TARGET_BIN}; skipping download (use --force to reinstall)."
+      SKIP_HOST_INSTALL="true"
+    fi
   fi
 
-  ACTUAL_HASH="$(compute_sha256 "${TMP_DIR}/${ASSET}")"
-  if [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
-    die "SHA-256 checksum mismatch for '${ASSET}': expected ${EXPECTED_HASH}, got ${ACTUAL_HASH}"
+  if [ "$SKIP_HOST_INSTALL" != "true" ]; then
+    if [ -z "$BASE_URL" ]; then
+      BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
+    fi
+    BASE_URL="${BASE_URL%/}"
+
+    ASSET="dotrack-${VERSION}-${RID}.tar.gz"
+    ARCHIVE_URL="${BASE_URL}/${ASSET}"
+    CHECKSUMS_URL="${BASE_URL}/checksums.txt"
+
+    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dotrack-install.XXXXXX")"
+    STAGED_BIN=""
+    trap 'rm -rf "$TMP_DIR" ${STAGED_BIN:+"$STAGED_BIN"}' EXIT INT TERM HUP
+
+    echo "==> Installing dotrack v${VERSION} (${RID}) into ${INSTALL_DIR}..."
+    download_file "$CHECKSUMS_URL" "${TMP_DIR}/checksums.txt"
+    download_file "$ARCHIVE_URL" "${TMP_DIR}/${ASSET}"
+
+    EXPECTED_HASH="$(awk -v target="$ASSET" '{
+      f = $2
+      sub(/^\*/, "", f)
+      if (f == target) {
+        print tolower($1)
+        exit
+      }
+    }' "${TMP_DIR}/checksums.txt")"
+
+    if [ -z "$EXPECTED_HASH" ]; then
+      die "checksum entry for '${ASSET}' not found in checksums.txt"
+    fi
+
+    ACTUAL_HASH="$(compute_sha256 "${TMP_DIR}/${ASSET}")"
+    if [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
+      die "SHA-256 checksum mismatch for '${ASSET}': expected ${EXPECTED_HASH}, got ${ACTUAL_HASH}"
+    fi
+    echo "==> SHA-256 verified (${ACTUAL_HASH})"
+
+    EXTRACT_DIR="${TMP_DIR}/extract"
+    mkdir -p "$EXTRACT_DIR"
+    tar -xzf "${TMP_DIR}/${ASSET}" -C "$EXTRACT_DIR"
+
+    [ -f "${EXTRACT_DIR}/dotrack" ] || die "extracted archive '${ASSET}' does not contain 'dotrack'"
+
+    mkdir -p "$INSTALL_DIR"
+    STAGED_BIN="${INSTALL_DIR}/.dotrack.tmp.$$"
+    cp "${EXTRACT_DIR}/dotrack" "$STAGED_BIN"
+    chmod 0755 "$STAGED_BIN"
+    mv -f "$STAGED_BIN" "$TARGET_BIN"
+    STAGED_BIN=""
+
+    echo "==> Installed ${TARGET_BIN}"
   fi
-  echo "==> SHA-256 verified (${ACTUAL_HASH})"
-
-  EXTRACT_DIR="${TMP_DIR}/extract"
-  mkdir -p "$EXTRACT_DIR"
-  tar -xzf "${TMP_DIR}/${ASSET}" -C "$EXTRACT_DIR"
-
-  [ -f "${EXTRACT_DIR}/dotrack" ] || die "extracted archive '${ASSET}' does not contain 'dotrack'"
-
-  mkdir -p "$INSTALL_DIR"
-  STAGED_BIN="${INSTALL_DIR}/.dotrack.tmp.$$"
-  cp "${EXTRACT_DIR}/dotrack" "$STAGED_BIN"
-  chmod 0755 "$STAGED_BIN"
-  mv -f "$STAGED_BIN" "${INSTALL_DIR}/dotrack"
-  STAGED_BIN=""
-
-  echo "==> Installed ${INSTALL_DIR}/dotrack"
 
   if [ -n "$WITH_PLUGINS" ]; then
     OLD_IFS="$IFS"
@@ -146,8 +167,12 @@ $2"
       IFS="$OLD_IFS"
       set +f
       [ -n "$plugin_id" ] || continue
+      if [ "$FORCE" != "true" ] && is_plugin_ready "$TARGET_BIN" "$plugin_id"; then
+        echo "==> Plugin '${plugin_id}' is already installed/bundled; skipping (use --force to reinstall)."
+        continue
+      fi
       echo "==> Installing plugin '${plugin_id}'..."
-      "${INSTALL_DIR}/dotrack" plugin install "$plugin_id" || die "failed to install plugin '${plugin_id}'"
+      "$TARGET_BIN" plugin install "$plugin_id" || die "failed to install plugin '${plugin_id}'"
     done
     IFS="$OLD_IFS"
     set +f
@@ -176,6 +201,7 @@ Options:
   --base-url <url>      Custom download base URL containing archives and checksums.txt
   --repo <owner/repo>   GitHub repository (default: leoninew/dotrack)
   --with <pluginId>     Plugin package ID to install via 'dotrack plugin install' (repeatable)
+  --force               Force re-downloading and reinstalling even if the target version/plugin is already present
   --no-path-hint        Suppress PATH export instructions
   -h, --help            Show this help message
 EOF
@@ -184,6 +210,31 @@ EOF
 die() {
   echo "Error: $*" >&2
   exit 1
+}
+
+get_installed_version() {
+  bin_path="$1"
+  out="$("$bin_path" --version 2>/dev/null | head -n 1 | tr -d '\r' || true)"
+  [ -n "$out" ] || return 0
+  ver="$(printf '%s' "$out" | awk '{print $NF}')"
+  ver="${ver#v}"
+  ver="${ver%%+*}"
+  printf '%s' "$ver"
+}
+
+is_plugin_ready() {
+  bin_path="$1"
+  plugin_id="$2"
+  list_out="$("$bin_path" plugin list 2>/dev/null | tr -d '\r' || true)"
+  [ -n "$list_out" ] || return 1
+  printf '%s\n' "$list_out" | awk -v target="$plugin_id" '
+    BEGIN { t = tolower(target); found = 0 }
+    tolower($1) == t && (index($0, "[enabled]") > 0 || index($0, "[bundled]") > 0) {
+      found = 1
+      exit
+    }
+    END { exit(found ? 0 : 1) }
+  '
 }
 
 detect_rid() {

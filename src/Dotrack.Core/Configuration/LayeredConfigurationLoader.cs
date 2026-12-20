@@ -5,8 +5,8 @@ using Microsoft.Extensions.Configuration;
 namespace Dotrack.Core.Configuration;
 
 /// <summary>
-/// Loads and merges the 5 Dotrack configuration layers in deterministic low-to-high precedence order:
-/// <c>Defaults</c> -> <c>BaseConfig</c> -> <c>ActiveProfile</c> -> <c>Environment</c> -> <c>CommandLine</c>.
+/// Loads and merges the 6 Dotrack configuration layers in deterministic low-to-high precedence order:
+/// <c>Default</c> -> <c>BundledDefault</c> -> <c>BaseConfig</c> -> <c>ActiveProfile</c> -> <c>Environment</c> -> <c>CommandLine</c>.
 /// </summary>
 public static class LayeredConfigurationLoader
 {
@@ -25,21 +25,29 @@ public static class LayeredConfigurationLoader
     /// <summary>Canonical key for minimum stderr logging level (<c>Trace</c>..<c>None</c>).</summary>
     public const string LoggingLevelKey = "logging:level";
 
+    /// <summary>Canonical file name for the bundled default configuration file inside <c>bundledDefaultsDirectory</c>.</summary>
+    public const string BundledConfigFileName = "config.json";
+
+    /// <summary>Provenance label for keys supplied by <c>&lt;bundledDefaultsDirectory&gt;/config.json</c>.</summary>
+    public const string BundledDefaultSource = "BundledDefault";
+
     /// <summary>
-    /// Loads and merges all 5 configuration layers with per-key provenance tracking.
+    /// Loads and merges all 6 configuration layers with per-key provenance tracking.
     /// </summary>
     /// <param name="paths">The resolved host paths.</param>
     /// <param name="stage0">The Stage 0 CLI/environment parse result.</param>
     /// <param name="environmentVariablePrefix">The host environment variable prefix (for example, <c>"DOTRACK_"</c>).</param>
     /// <param name="defaults">Optional custom host default key-value pairs.</param>
     /// <param name="getAllEnvironmentVariables">Optional injectable environment map for isolated testing.</param>
+    /// <param name="bundledDefaultsDirectory">Optional directory containing a bundled <c>config.json</c> loaded as <c>BundledDefault</c>.</param>
     /// <returns>The merged <see cref="LayeredConfigurationSnapshot"/>.</returns>
     public static LayeredConfigurationSnapshot Load(
         ResolvedHostPaths paths,
         Stage0ParseResult stage0,
         string environmentVariablePrefix = "DOTRACK_",
         IReadOnlyDictionary<string, string>? defaults = null,
-        Func<IDictionary<string, string?>>? getAllEnvironmentVariables = null)
+        Func<IDictionary<string, string?>>? getAllEnvironmentVariables = null,
+        string? bundledDefaultsDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(stage0);
@@ -64,6 +72,18 @@ public static class LayeredConfigurationLoader
             }
         }
 
+        // Layer 1.5: Bundled Defaults (<bundledDefaultsDirectory>/config.json)
+        Dictionary<string, string>? bundledConfigValues = null;
+        if (!string.IsNullOrWhiteSpace(bundledDefaultsDirectory))
+        {
+            var bundledConfigPath = Path.Combine(bundledDefaultsDirectory.Trim(), BundledConfigFileName);
+            bundledConfigValues = JsonConfigFileStore.LoadFlattened(bundledConfigPath);
+            foreach (var (key, value) in bundledConfigValues)
+            {
+                ApplyEntry(entries, key, value, BundledDefaultSource);
+            }
+        }
+
         // Layer 2: Base Config (<ConfigDir>/config.json)
         var baseConfigValues = JsonConfigFileStore.LoadFlattened(paths.BaseConfigFilePath);
         foreach (var (key, value) in baseConfigValues)
@@ -71,13 +91,14 @@ public static class LayeredConfigurationLoader
             ApplyEntry(entries, key, value, "BaseConfig");
         }
 
-        // Resolve Active Profile precedence: --profile > <PREFIX>PROFILE > config.json activeProfile > "default"
+        // Resolve Active Profile precedence: --profile > <PREFIX>PROFILE > config.json activeProfile > bundled activeProfile > "default"
         var allEnv = ReadEnvironmentMap(getAllEnvironmentVariables);
         var (activeProfile, activeProfileSource) = ResolveActiveProfile(
             stage0,
             allEnv,
             prefix,
-            baseConfigValues);
+            baseConfigValues,
+            bundledConfigValues);
 
         // Layer 3: Active Profile (<ConfigDir>/profiles/<profile>.json)
         var profilePath = paths.GetProfileConfigFilePath(activeProfile);
@@ -131,7 +152,8 @@ public static class LayeredConfigurationLoader
         Stage0ParseResult stage0,
         IDictionary<string, string?> allEnv,
         string prefix,
-        Dictionary<string, string> baseConfigValues)
+        Dictionary<string, string> baseConfigValues,
+        Dictionary<string, string>? bundledConfigValues)
     {
         if (stage0.HasCliProfile && !string.IsNullOrWhiteSpace(stage0.Profile))
         {
@@ -149,6 +171,13 @@ public static class LayeredConfigurationLoader
             !string.IsNullOrWhiteSpace(baseProfile))
         {
             return (ConfigKeyNormalizer.ValidateProfileName(baseProfile), "BaseConfig");
+        }
+
+        if (bundledConfigValues is not null &&
+            bundledConfigValues.TryGetValue(ActiveProfileKey, out var bundledProfile) &&
+            !string.IsNullOrWhiteSpace(bundledProfile))
+        {
+            return (ConfigKeyNormalizer.ValidateProfileName(bundledProfile), BundledDefaultSource);
         }
 
         return (DefaultProfileName, "Default");

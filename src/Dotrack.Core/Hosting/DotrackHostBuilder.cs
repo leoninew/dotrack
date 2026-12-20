@@ -34,6 +34,7 @@ public sealed class DotrackHostBuilder
     private string _environmentVariablePrefix = "DOTRACK_";
     private string? _version;
     private string? _explicitHomeDirectory;
+    private string? _bundledDefaultsDirectory = Path.Combine(AppContext.BaseDirectory, "defaults");
     private HostPlatform? _platformOverride;
     private Func<IDictionary<string, string?>>? _environmentProvider;
     private Func<Environment.SpecialFolder, string>? _specialFolderProvider;
@@ -83,6 +84,17 @@ public sealed class DotrackHostBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(homeDirectory);
         _explicitHomeDirectory = homeDirectory.Trim();
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the optional directory containing a bundled <c>config.json</c> loaded as the <c>BundledDefault</c> layer
+    /// (above <c>Default</c> and below user <c>BaseConfig</c>). Pass <see langword="null"/> or whitespace to disable.
+    /// Defaults to <c>Path.Combine(AppContext.BaseDirectory, "defaults")</c>.
+    /// </summary>
+    public DotrackHostBuilder UseBundledDefaultsDirectory(string? directory)
+    {
+        _bundledDefaultsDirectory = string.IsNullOrWhiteSpace(directory) ? null : directory.Trim();
         return this;
     }
 
@@ -281,7 +293,8 @@ public sealed class DotrackHostBuilder
                 stage0,
                 metadata.EnvironmentVariablePrefix,
                 _defaultConfig,
-                () => envMap);
+                () => envMap,
+                _bundledDefaultsDirectory);
         }
         catch (CommandUsageException ex)
         {
@@ -301,7 +314,8 @@ public sealed class DotrackHostBuilder
                 stage0,
                 metadata.EnvironmentVariablePrefix,
                 _defaultConfig,
-                envMap);
+                envMap,
+                _bundledDefaultsDirectory);
         }
 
         var defaultFormat = OutputFormat.Text;
@@ -477,7 +491,8 @@ public sealed class DotrackHostBuilder
         Stage0ParseResult stage0,
         string environmentVariablePrefix,
         IReadOnlyDictionary<string, string> defaults,
-        IDictionary<string, string?> envMap)
+        IDictionary<string, string?> envMap,
+        string? bundledDefaultsDirectory)
     {
         var prefix = environmentVariablePrefix.EndsWith('_')
             ? environmentVariablePrefix
@@ -495,6 +510,30 @@ public sealed class DotrackHostBuilder
         {
             var normalized = ConfigKeyNormalizer.NormalizeKey(rawKey);
             Set(entries, normalized, value, "Default");
+        }
+
+        string? bundledActiveProfile = null;
+        if (!string.IsNullOrWhiteSpace(bundledDefaultsDirectory))
+        {
+            try
+            {
+                var bundledPath = Path.Combine(bundledDefaultsDirectory, LayeredConfigurationLoader.BundledConfigFileName);
+                var bundledValues = JsonConfigFileStore.LoadFlattened(bundledPath);
+                foreach (var (key, value) in bundledValues)
+                {
+                    Set(entries, key, value, LayeredConfigurationLoader.BundledDefaultSource);
+                }
+
+                if (bundledValues.TryGetValue(LayeredConfigurationLoader.ActiveProfileKey, out var bap) &&
+                    !string.IsNullOrWhiteSpace(bap))
+                {
+                    bundledActiveProfile = bap.Trim();
+                }
+            }
+            catch (Exception ex) when (ex is ConfigurationFileException or IOException or UnauthorizedAccessException)
+            {
+                // Ignore corrupt bundled defaults in doctor fallback mode.
+            }
         }
 
         // Apply environment variables (<PREFIX>*, mapping "__" to ":")
@@ -559,6 +598,11 @@ public sealed class DotrackHostBuilder
         {
             activeProfile = baseActiveProfile;
             activeProfileSource = "BaseConfig";
+        }
+        else if (!string.IsNullOrWhiteSpace(bundledActiveProfile))
+        {
+            activeProfile = bundledActiveProfile;
+            activeProfileSource = LayeredConfigurationLoader.BundledDefaultSource;
         }
 
         Set(entries, LayeredConfigurationLoader.ActiveProfileKey, activeProfile, activeProfileSource);

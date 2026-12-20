@@ -4,23 +4,148 @@ namespace Dotrack.Plugins.Registry;
 
 /// <summary>
 /// File-backed <see cref="ICommandIndexProvider"/> reading Stage 1 top-level command routes
-/// from <c>&lt;DataDir&gt;/command-index.json</c> without loading any plugin assemblies.
+/// from <c>&lt;DataDir&gt;/command-index.json</c> merged with read-only bundled plugins
+/// without loading any plugin assemblies.
 /// </summary>
 public sealed class FileCommandIndexProvider : ICommandIndexProvider
 {
     private readonly PluginRegistryStore _store;
+    private readonly string? _bundledPluginsDirectory;
 
     /// <summary>Initializes a new instance of the <see cref="FileCommandIndexProvider"/> class.</summary>
-    public FileCommandIndexProvider(PluginRegistryStore? store = null)
+    public FileCommandIndexProvider(
+        PluginRegistryStore? store = null,
+        string? bundledPluginsDirectory = null)
     {
         _store = store ?? new PluginRegistryStore();
+        _bundledPluginsDirectory = string.IsNullOrWhiteSpace(bundledPluginsDirectory)
+            ? null
+            : bundledPluginsDirectory.Trim();
     }
 
     /// <inheritdoc />
     public IReadOnlyList<CommandIndexEntry> GetEntries(IHostPaths paths)
     {
-        ArgumentNullException.ThrowIfNull(paths);
+        return GetEntries(paths, _bundledPluginsDirectory, hostApiVersion: null, out _);
+    }
 
+    /// <summary>
+    /// Reads Stage 1 top-level command routes merged with bundled plugins from <paramref name="bundledPluginsDirectory"/>,
+    /// returning any duplicate bundled plugin identifier warnings without persisting bundled entries.
+    /// </summary>
+    public IReadOnlyList<CommandIndexEntry> GetEntries(
+        IHostPaths paths,
+        string? bundledPluginsDirectory,
+        HostApiVersion? hostApiVersion,
+        out IReadOnlyList<string> duplicateWarnings)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        duplicateWarnings = [];
+
+        IReadOnlyList<CommandIndexEntry> userEntries = LoadUserEntries(paths);
+
+        if (string.IsNullOrWhiteSpace(bundledPluginsDirectory))
+        {
+            return userEntries;
+        }
+
+        var discovered = BundledPluginDiscovery.Discover(bundledPluginsDirectory, hostApiVersion);
+        duplicateWarnings = discovered.DuplicateWarnings;
+
+        if (discovered.Plugins.Count == 0)
+        {
+            return userEntries;
+        }
+
+        // Load user plugin IDs so disabled/degraded user overrides still shadow bundled plugins in Stage 1.
+        var userPluginIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var registryPath = PluginDirectoryLayout.GetRegistryFilePath(paths);
+        if (File.Exists(registryPath))
+        {
+            try
+            {
+                var userRegistry = _store.LoadRegistry(paths);
+                foreach (var entry in userRegistry.Plugins)
+                {
+                    userPluginIds.Add(entry.Id);
+                }
+            }
+            catch (Exception ex) when (ex is PluginRegistryException or IOException)
+            {
+                // Keep userEntries fallback; doctor will diagnose malformed plugins.json.
+            }
+        }
+
+        var merged = new List<CommandIndexEntry>(userEntries);
+        var claimedTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in userEntries)
+        {
+            claimedTokens.Add(entry.Name);
+            if (entry.Aliases is not null)
+            {
+                foreach (var alias in entry.Aliases)
+                {
+                    if (!string.IsNullOrWhiteSpace(alias))
+                    {
+                        claimedTokens.Add(alias);
+                    }
+                }
+            }
+        }
+
+        foreach (var bundled in discovered.Plugins.OrderBy(static p => p.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            if (userPluginIds.Contains(bundled.Id) ||
+                !bundled.Enabled ||
+                bundled.Status == PluginStatus.Degraded)
+            {
+                continue;
+            }
+
+            foreach (var cmd in bundled.Commands.OrderBy(static c => c.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(cmd.Name))
+                {
+                    continue;
+                }
+
+                var trimmedName = cmd.Name.Trim();
+                if (ReservedHostCommands.IsReserved(trimmedName) || !claimedTokens.Add(trimmedName))
+                {
+                    continue;
+                }
+
+                var acceptedAliases = new List<string>();
+                if (cmd.Aliases is { Count: > 0 })
+                {
+                    foreach (var rawAlias in cmd.Aliases)
+                    {
+                        if (string.IsNullOrWhiteSpace(rawAlias))
+                        {
+                            continue;
+                        }
+
+                        var alias = rawAlias.Trim();
+                        if (!ReservedHostCommands.IsReserved(alias) && claimedTokens.Add(alias))
+                        {
+                            acceptedAliases.Add(alias);
+                        }
+                    }
+                }
+
+                merged.Add(new CommandIndexEntry(
+                    trimmedName,
+                    bundled.Id,
+                    cmd.Description,
+                    acceptedAliases));
+            }
+        }
+
+        return merged;
+    }
+
+    private IReadOnlyList<CommandIndexEntry> LoadUserEntries(IHostPaths paths)
+    {
         var indexDoc = _store.LoadCommandIndex(paths);
         if (indexDoc is not null)
         {
