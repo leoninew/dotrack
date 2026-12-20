@@ -57,8 +57,10 @@ public sealed class FileCommandIndexProvider : ICommandIndexProvider
             return userEntries;
         }
 
-        // Load user plugin IDs so disabled/degraded user overrides still shadow bundled plugins in Stage 1.
-        var userPluginIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Load user plugin entries so we apply the exact same precedence rule as PluginRegistryStore:
+        // disabled/linked/equal-or-newer user overrides shadow bundled plugins, while a strictly newer healthy
+        // bundled plugin supersedes an older installed user plugin cleanly in Stage 1.
+        var userPluginsById = new Dictionary<string, PluginRegistryEntry>(StringComparer.OrdinalIgnoreCase);
         var registryPath = PluginDirectoryLayout.GetRegistryFilePath(paths);
         if (File.Exists(registryPath))
         {
@@ -67,7 +69,7 @@ public sealed class FileCommandIndexProvider : ICommandIndexProvider
                 var userRegistry = _store.LoadRegistry(paths);
                 foreach (var entry in userRegistry.Plugins)
                 {
-                    userPluginIds.Add(entry.Id);
+                    userPluginsById[entry.Id] = entry;
                 }
             }
             catch (Exception ex) when (ex is PluginRegistryException or IOException)
@@ -76,9 +78,22 @@ public sealed class FileCommandIndexProvider : ICommandIndexProvider
             }
         }
 
-        var merged = new List<CommandIndexEntry>(userEntries);
+        var supersededUserIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var bundled in discovered.Plugins)
+        {
+            if (userPluginsById.TryGetValue(bundled.Id, out var userEntry) &&
+                PluginRegistryStore.ShouldBundledPrecedeUser(userEntry, bundled))
+            {
+                supersededUserIds.Add(bundled.Id);
+            }
+        }
+
+        var merged = new List<CommandIndexEntry>(
+            supersededUserIds.Count == 0
+                ? userEntries
+                : userEntries.Where(e => !supersededUserIds.Contains(e.PluginId)));
         var claimedTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in userEntries)
+        foreach (var entry in merged)
         {
             claimedTokens.Add(entry.Name);
             if (entry.Aliases is not null)
@@ -95,7 +110,7 @@ public sealed class FileCommandIndexProvider : ICommandIndexProvider
 
         foreach (var bundled in discovered.Plugins.OrderBy(static p => p.Id, StringComparer.OrdinalIgnoreCase))
         {
-            if (userPluginIds.Contains(bundled.Id) ||
+            if ((userPluginsById.ContainsKey(bundled.Id) && !supersededUserIds.Contains(bundled.Id)) ||
                 !bundled.Enabled ||
                 bundled.Status == PluginStatus.Degraded)
             {

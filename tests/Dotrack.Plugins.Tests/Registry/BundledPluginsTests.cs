@@ -238,6 +238,73 @@ public sealed class BundledPluginsTests(SdkLocalFeedFixture sdkFixture)
         Assert.Contains(indexProvider.GetEntries(paths), e => e.Name == "hello");
     }
 
+    [Fact]
+    public async Task HigherVersionBundled_SupersedesOlderInstalled_WhileRespectingDisabledAndLinkedAndShowingShadowNotice()
+    {
+        var paths = CreateIsolatedPaths("semver-precedence");
+        var bundledRoot = Path.Combine(_tempRoot, "bundled-plugins-semver");
+        var basicPack = await sdkFixture.PackTestPluginAsync("BasicTestPlugin", "Dotrack.TestPlugins.Basic.1.0.0.nupkg");
+        Assert.True(basicPack.ExitCode == 0, basicPack.CombinedOutput);
+
+        var bundledDir = ExtractBundledFlat(bundledRoot, "Dotrack.TestPlugins.Basic", basicPack.NupkgPath);
+        var manager = new LocalPluginManager(_registryStore, bundledPluginsDirectory: bundledRoot);
+
+        // 1. Same version Installed (1.0.0) shadows Bundled (1.0.0) and shows explicit shadow notice in `plugin list`.
+        manager.InstallFromPackage(paths, _host, basicPack.NupkgPath);
+        var (sameCode, sameOut, _) = await RunManagerCommandAsync(paths, manager, ["plugin", "list"]);
+        Assert.Equal(ExitCodes.Success, sameCode);
+        Assert.Contains("[enabled]", sameOut, StringComparison.Ordinal);
+        Assert.Contains("overrides bundled 1.0.0", sameOut, StringComparison.Ordinal);
+
+        // 2. Bump bundled manifest to 2.0.0 -> strictly higher Bundled (2.0.0) supersedes older Installed (1.0.0).
+        var manifestPath = Path.Combine(bundledDir, PluginManifest.FileName);
+        var manifest = PluginManifestSerializer.LoadFromFile(manifestPath);
+        manifest.Version = "2.0.0";
+        PluginManifestSerializer.SaveToFile(manifestPath, manifest);
+
+        var effectiveDoc = _registryStore.LoadEffectiveRegistry(paths, bundledRoot, HostApiVersion.Current);
+        var effectivePlugin = Assert.Single(effectiveDoc.Plugins);
+        Assert.Equal(PluginInstallKind.Bundled, effectivePlugin.InstallKind);
+        Assert.Equal("2.0.0", effectivePlugin.Version);
+        Assert.Equal("newer than installed 1.0.0", effectivePlugin.ShadowNotice);
+
+        // Stage 1 command index resolves the newer bundled plugin too.
+        var indexProvider = new FileCommandIndexProvider(_registryStore, bundledRoot);
+        var stage1Entry = Assert.Single(indexProvider.GetEntries(paths, bundledRoot, HostApiVersion.Current, out _));
+        Assert.Equal("Dotrack.TestPlugins.Basic", stage1Entry.PluginId);
+        Assert.Equal("hello", stage1Entry.Name);
+
+        var (newerCode, newerOut, _) = await RunManagerCommandAsync(paths, manager, ["plugin", "list"]);
+        Assert.Equal(ExitCodes.Success, newerCode);
+        Assert.Contains("2.0.0 [bundled]", newerOut, StringComparison.Ordinal);
+        Assert.Contains("newer than installed 1.0.0", newerOut, StringComparison.Ordinal);
+
+        // 3. Explicit `plugin disable` on the user entry is respected even when bundled is newer.
+        manager.Disable(paths, "Dotrack.TestPlugins.Basic");
+        var disabledEffective = Assert.Single(_registryStore.LoadEffectiveRegistry(paths, bundledRoot, HostApiVersion.Current).Plugins);
+        Assert.Equal(PluginInstallKind.Installed, disabledEffective.InstallKind);
+        Assert.False(disabledEffective.Enabled);
+        Assert.Empty(indexProvider.GetEntries(paths, bundledRoot, HostApiVersion.Current, out _));
+
+        // 4. Uninstalling the stale user override cleans plugins.json and exposes clean Bundled 2.0.0 with no shadow notice.
+        manager.Uninstall(paths, "Dotrack.TestPlugins.Basic");
+        var cleanEffective = Assert.Single(_registryStore.LoadEffectiveRegistry(paths, bundledRoot, HostApiVersion.Current).Plugins);
+        Assert.Equal(PluginInstallKind.Bundled, cleanEffective.InstallKind);
+        Assert.Equal("2.0.0", cleanEffective.Version);
+        Assert.Null(cleanEffective.ShadowNotice);
+
+        // 5. Linked developer plugin always wins over higher-version bundled plugin.
+        var linkedEntry = new PluginRegistryEntry
+        {
+            Id = "Dotrack.TestPlugins.Basic",
+            Version = "1.0.0",
+            InstallKind = PluginInstallKind.Linked,
+            Enabled = true,
+            Status = PluginStatus.Healthy,
+        };
+        Assert.False(PluginRegistryStore.ShouldBundledPrecedeUser(linkedEntry, cleanEffective));
+    }
+
     private ResolvedHostPaths CreateIsolatedPaths(string name)
     {
         var home = Path.Combine(_tempRoot, name);

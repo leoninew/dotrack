@@ -31,6 +31,7 @@ public sealed class PluginListCommand(LocalPluginManager manager) : CommandBase<
                     p.Enabled,
                     p.Status,
                     p.DegradedReason,
+                    p.ShadowNotice,
                     Commands = p.Commands.Select(static c => c.Name).ToArray(),
                 }).ToArray(),
             });
@@ -59,6 +60,11 @@ public sealed class PluginListCommand(LocalPluginManager manager) : CommandBase<
                 : "(none)";
 
             var line = $"{plugin.Id} {plugin.Version} [{state}] commands: {commands}";
+            if (!string.IsNullOrWhiteSpace(plugin.ShadowNotice))
+            {
+                line += $" ({plugin.ShadowNotice})";
+            }
+
             if (!string.IsNullOrWhiteSpace(plugin.DegradedReason))
             {
                 line += $" ({plugin.DegradedReason})";

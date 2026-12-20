@@ -94,6 +94,14 @@ public sealed class PluginRegistryEntry
     /// <summary>Gets or sets the cached top-level commands exported by this plugin.</summary>
     [JsonPropertyName("commands")]
     public List<PluginCommandEntry> Commands { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets a transient, non-persisted notice describing version precedence when both a user-installed
+    /// and a read-only bundled plugin share the same identifier (e.g., <c>newer than installed 0.1.0</c> or
+    /// <c>overrides bundled 0.2.0</c>).
+    /// </summary>
+    [JsonIgnore]
+    public string? ShadowNotice { get; set; }
 }
 
 /// <summary>

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dotrack.Abstractions.Host;
 using Dotrack.Plugins.Manifest;
+using NuGet.Versioning;
 
 namespace Dotrack.Plugins.Registry;
 
@@ -72,6 +73,35 @@ public sealed class PluginRegistryStore
     }
 
     /// <summary>
+    /// Determines whether a healthy read-only bundled plugin should take precedence over a persisted user entry
+    /// with the same identifier:
+    /// <list type="bullet">
+    ///   <item><description><see cref="PluginInstallKind.Linked"/> always wins (active local developer link).</description></item>
+    ///   <item><description>Disabled user entries stay disabled so explicit <c>plugin disable</c> is respected.</description></item>
+    ///   <item><description>A healthy bundled plugin with a strictly higher SemVer than an enabled <see cref="PluginInstallKind.Installed"/> user entry wins automatically so upgrading a portable bundle is never silently shadowed by a stale user install.</description></item>
+    /// </list>
+    /// </summary>
+    public static bool ShouldBundledPrecedeUser(PluginRegistryEntry userEntry, PluginRegistryEntry bundledEntry)
+    {
+        ArgumentNullException.ThrowIfNull(userEntry);
+        ArgumentNullException.ThrowIfNull(bundledEntry);
+
+        if (userEntry.InstallKind == PluginInstallKind.Linked || !userEntry.Enabled)
+        {
+            return false;
+        }
+
+        if (!bundledEntry.Enabled || bundledEntry.Status == PluginStatus.Degraded)
+        {
+            return false;
+        }
+
+        return NuGetVersion.TryParse(bundledEntry.Version, out var bundledVersion) &&
+               NuGetVersion.TryParse(userEntry.Version, out var userVersion) &&
+               bundledVersion > userVersion;
+    }
+
+    /// <summary>
     /// Loads <c>plugins.json</c> merged with read-only bundled plugins together with any duplicate-id warnings.
     /// Never writes bundled plugins to <c>plugins.json</c>.
     /// </summary>
@@ -99,15 +129,29 @@ public sealed class PluginRegistryStore
             Plugins = [.. userDocument.Plugins],
         };
 
-        var userPluginIds = new HashSet<string>(
-            userDocument.Plugins.Select(static p => p.Id),
-            StringComparer.OrdinalIgnoreCase);
+        var userIndexById = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < merged.Plugins.Count; i++)
+        {
+            userIndexById[merged.Plugins[i].Id] = i;
+        }
 
         foreach (var bundled in discovered.Plugins)
         {
-            if (!userPluginIds.Contains(bundled.Id))
+            if (!userIndexById.TryGetValue(bundled.Id, out var userIndex))
             {
                 merged.Plugins.Add(bundled);
+                continue;
+            }
+
+            var userEntry = merged.Plugins[userIndex];
+            if (ShouldBundledPrecedeUser(userEntry, bundled))
+            {
+                bundled.ShadowNotice = $"newer than installed {userEntry.Version}";
+                merged.Plugins[userIndex] = bundled;
+            }
+            else
+            {
+                userEntry.ShadowNotice = $"overrides bundled {bundled.Version}";
             }
         }
 
