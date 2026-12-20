@@ -186,6 +186,106 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
         Assert.Equal("tok_abc", memoryStore.TryGetSecret("dotrack.mirror", "token"));
     }
 
+    [Fact]
+    public void MacOsKeychain_SetViaStdinNeverInArgv_RoundTripsUnicodeAndNewlines_AndListsAndDeletes()
+    {
+        var runner = new FakeKeychainProcessRunner();
+        var keyring = new MacOsKeychainSecretKeyring(runner, simulateMacOs: true);
+
+        Assert.True(keyring.IsAvailable);
+
+        const string complexSecret = "seed_\"quotes\"_中文\nline2";
+        keyring.SetSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key", complexSecret);
+
+        // Secret must NEVER appear in process argv — only interactive `-i` with encoded stdin payload.
+        var setCall = runner.Invocations.Last();
+        Assert.Equal(["-i"], setCall.Arguments);
+        Assert.NotNull(setCall.StandardInput);
+        Assert.DoesNotContain(complexSecret, string.Join(' ', setCall.Arguments), StringComparison.Ordinal);
+        Assert.Contains("add-generic-password -U -s \"Dotrack.Secrets.dotrack.mirror\" -a \"device-private-key\" -w dtk1:", setCall.StandardInput, StringComparison.Ordinal);
+
+        Assert.Equal(complexSecret, keyring.TryGetSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
+        Assert.Null(keyring.TryGetSecret("Dotrack.Secrets.dotrack.mirror", "missing-key"));
+
+        // Verify `dump-keychain` parser filters strictly by `class: "genp"` and matching service name.
+        runner.DumpKeychainOutput = """
+            keychain: "/Users/test/Library/Keychains/login.keychain-db"
+            class: "genp"
+            attributes:
+                "acct"<blob>="device-private-key"
+                "svce"<blob>="Dotrack.Secrets.dotrack.mirror"
+            class: "genp"
+            attributes:
+                "acct"<blob>="device-grant-token:win-node"
+                "svce"<blob>="Dotrack.Secrets.dotrack.mirror"
+            class: "genp"
+            attributes:
+                "acct"<blob>="other-key"
+                "svce"<blob>="Dotrack.Secrets.other.plugin"
+            class: "inet"
+            attributes:
+                "acct"<blob>="ignored-inet"
+                "svce"<blob>="Dotrack.Secrets.dotrack.mirror"
+            """;
+
+        Assert.Equal(["device-grant-token:win-node", "device-private-key"], keyring.ListAccounts("Dotrack.Secrets.dotrack.mirror"));
+        Assert.True(keyring.DeleteSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
+        Assert.False(keyring.DeleteSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
+        Assert.Null(keyring.TryGetSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
+    }
+
+    [Fact]
+    public void MacOsKeychain_InteractiveStderrFailure_ThrowsSecretStoreException_AndFallsBackWhenAllowed()
+    {
+        var runner = new FakeKeychainProcessRunner
+        {
+            SimulateLockedKeychainOnWrite = true,
+        };
+        var keyring = new MacOsKeychainSecretKeyring(runner, simulateMacOs: true);
+        Assert.True(keyring.IsAvailable);
+
+        // Even when `security -i` exits 0 with stderr error, SetSecret must fail closed when fallback is disabled.
+        using var stderr1 = new StringWriter();
+        var strictStore = new CrossPlatformSecretStore(
+            _paths,
+            stderr1,
+            keyring: keyring,
+            permissions: new FakePermissionProvider(supportsPosix: true),
+            simulateWindows: false);
+
+        var ex = Assert.Throws<SecretStoreException>(() => strictStore.SetSecret("dotrack.mirror", "device-private-key", "secret-abc"));
+        Assert.Contains("User interaction is not allowed", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-abc", ex.Message, StringComparison.Ordinal);
+
+        // When AllowClearTextFallback is enabled (e.g., headless SSH macOS with locked login keychain), falls back to 0600 file cleanly.
+        using var stderr2 = new StringWriter();
+        var permissions = new FakePermissionProvider(supportsPosix: true);
+        var fallbackStore = new CrossPlatformSecretStore(
+            _paths,
+            stderr2,
+            keyring: keyring,
+            permissions: permissions,
+            simulateWindows: false);
+
+        fallbackStore.SetSecret(
+            "dotrack.mirror",
+            "device-private-key",
+            "secret-abc",
+            new SecretStoreOptions { AllowClearTextFallback = true });
+
+        Assert.Contains("falling back to owner-only (0600)", stderr2.ToString(), StringComparison.Ordinal);
+        Assert.Equal("secret-abc", fallbackStore.TryGetSecret("dotrack.mirror", "device-private-key"));
+        Assert.Contains(CrossPlatformSecretStore.GetScopeFilePath(_paths, "dotrack.mirror"), permissions.RestrictedPaths);
+    }
+
+    [Fact]
+    public void MacOsKeychain_UnavailableWhenNonMacOrDefaultKeychainMissing()
+    {
+        var runner = new FakeKeychainProcessRunner { DefaultKeychainAvailable = false };
+        Assert.False(new MacOsKeychainSecretKeyring(runner, simulateMacOs: true).IsAvailable);
+        Assert.False(new MacOsKeychainSecretKeyring(new FakeKeychainProcessRunner(), simulateMacOs: false).IsAvailable);
+    }
+
     [Command("secret-probe", Description = "Verifies ISecretStore wiring via DI and context.")]
     private sealed class SecretProbeCommand(ISecretStore injectedStore) : CommandBase
     {
@@ -251,5 +351,83 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
                 .Where(k => string.Equals(k.Service, serviceName, StringComparison.OrdinalIgnoreCase))
                 .Select(static k => k.Account)
                 .ToArray();
+    }
+
+    private sealed class FakeKeychainProcessRunner : IKeychainProcessRunner
+    {
+        private readonly Dictionary<(string Service, string Account), string> _store = [];
+
+        public bool DefaultKeychainAvailable { get; set; } = true;
+
+        public bool SimulateLockedKeychainOnWrite { get; set; }
+
+        public string DumpKeychainOutput { get; set; } = string.Empty;
+
+        public List<(IReadOnlyList<string> Arguments, string? StandardInput)> Invocations { get; } = [];
+
+        public bool ExecutableExists(string executablePath) =>
+            string.Equals(executablePath, MacOsKeychainSecretKeyring.SecurityExecutablePath, StringComparison.Ordinal);
+
+        public KeychainProcessResult Run(
+            string executablePath,
+            IReadOnlyList<string> arguments,
+            string? standardInput = null,
+            TimeSpan? timeout = null)
+        {
+            Invocations.Add((arguments.ToArray(), standardInput));
+
+            if (arguments.Count >= 1 && arguments[0] == "default-keychain")
+            {
+                return DefaultKeychainAvailable
+                    ? new KeychainProcessResult(0, "    \"/Users/test/Library/Keychains/login.keychain-db\"\n", string.Empty)
+                    : new KeychainProcessResult(51, string.Empty, "security: SecKeychainCopyDefault: A default keychain could not be found.\n");
+            }
+
+            if (arguments.Count == 1 && arguments[0] == "-i")
+            {
+                if (SimulateLockedKeychainOnWrite)
+                {
+                    // Reproduces real macOS `security -i` behavior: exit 0 on EOF with error on stderr.
+                    return new KeychainProcessResult(0, string.Empty, "security: SecKeychainItemCreateFromContent (<default>): User interaction is not allowed.\n");
+                }
+
+                var input = (standardInput ?? string.Empty).Trim();
+                var m = System.Text.RegularExpressions.Regex.Match(
+                    input,
+                    @"^add-generic-password -U -s ""([^""]+)"" -a ""([^""]+)"" -w (\S+)$");
+                if (!m.Success)
+                {
+                    return new KeychainProcessResult(1, string.Empty, "invalid interactive command");
+                }
+
+                _store[(m.Groups[1].Value, m.Groups[2].Value)] = m.Groups[3].Value;
+                return new KeychainProcessResult(0, string.Empty, string.Empty);
+            }
+
+            if (arguments.Count >= 6 && arguments[0] == "find-generic-password")
+            {
+                var svc = arguments[2];
+                var acct = arguments[4];
+                return _store.TryGetValue((svc, acct), out var val)
+                    ? new KeychainProcessResult(0, val + "\n", string.Empty)
+                    : new KeychainProcessResult(44, string.Empty, "The specified item could not be found in the keychain.\n");
+            }
+
+            if (arguments.Count >= 5 && arguments[0] == "delete-generic-password")
+            {
+                var svc = arguments[2];
+                var acct = arguments[4];
+                return _store.Remove((svc, acct))
+                    ? new KeychainProcessResult(0, string.Empty, string.Empty)
+                    : new KeychainProcessResult(44, string.Empty, "not found\n");
+            }
+
+            if (arguments.Count == 1 && arguments[0] == "dump-keychain")
+            {
+                return new KeychainProcessResult(0, DumpKeychainOutput, string.Empty);
+            }
+
+            return new KeychainProcessResult(1, string.Empty, "unsupported");
+        }
     }
 }

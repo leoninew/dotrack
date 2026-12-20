@@ -46,7 +46,7 @@ public sealed class CrossPlatformSecretStore : ISecretStore
 
         _paths = paths;
         _standardError = standardError;
-        _keyring = keyring ?? UnavailableSecretKeyring.Instance;
+        _keyring = keyring ?? PlatformSecretKeyring.CreateDefault();
         _permissions = permissions ?? OsSecretFilePermissionProvider.Instance;
         _useWindowsDpapi = simulateWindows ?? OperatingSystem.IsWindows();
     }
@@ -149,8 +149,17 @@ public sealed class CrossPlatformSecretStore : ISecretStore
         // 2. macOS / Linux System Keyring when available
         if (_keyring.IsAvailable)
         {
-            _keyring.SetSecret(GetKeyringServiceName(normalizedScope), normalizedKey, value);
-            return;
+            try
+            {
+                _keyring.SetSecret(GetKeyringServiceName(normalizedScope), normalizedKey, value);
+                return;
+            }
+            catch (SecretStoreException ex) when (options?.AllowClearTextFallback == true)
+            {
+                _standardError.WriteLine(
+                    $"Warning: system keyring write failed for scope '{normalizedScope}' ({ex.Message}); falling back to owner-only (0600) secret file.");
+                _standardError.Flush();
+            }
         }
 
         // 3. Headless Unix fallback: refuse silent plaintext unless explicitly allowed
@@ -180,10 +189,21 @@ public sealed class CrossPlatformSecretStore : ISecretStore
 
         if (!_useWindowsDpapi && _keyring.IsAvailable)
         {
-            var fromKeyring = _keyring.TryGetSecret(GetKeyringServiceName(normalizedScope), normalizedKey);
-            if (fromKeyring is not null)
+            try
             {
-                return fromKeyring;
+                var fromKeyring = _keyring.TryGetSecret(GetKeyringServiceName(normalizedScope), normalizedKey);
+                if (fromKeyring is not null)
+                {
+                    return fromKeyring;
+                }
+            }
+            catch (SecretStoreException)
+            {
+                // Fall through to check if a local 0600 fallback secret exists before surfacing failure.
+                if (!File.Exists(GetScopeFilePath(_paths, normalizedScope)))
+                {
+                    throw;
+                }
             }
         }
 
