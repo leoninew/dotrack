@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dotrack.Abstractions.Host;
 using Dotrack.Abstractions.Security;
+using Dotrack.Core.Configuration;
 
 namespace Dotrack.Core.Security;
 
@@ -30,6 +31,8 @@ public sealed class CrossPlatformSecretStore : ISecretStore
     private readonly ISecretKeyring _keyring;
     private readonly ISecretFilePermissionProvider _permissions;
     private readonly bool _useWindowsDpapi;
+    private readonly string _configDirectoryHash;
+    private readonly bool _allowLegacyKeyringFallback;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CrossPlatformSecretStore"/> class.
@@ -40,6 +43,18 @@ public sealed class CrossPlatformSecretStore : ISecretStore
         ISecretKeyring? keyring = null,
         ISecretFilePermissionProvider? permissions = null,
         bool? simulateWindows = null)
+        : this(paths, standardError, keyring, permissions, simulateWindows, getEnvironmentVariable: null, defaultConfigDirectoryOverride: null)
+    {
+    }
+
+    internal CrossPlatformSecretStore(
+        IHostPaths paths,
+        TextWriter standardError,
+        ISecretKeyring? keyring,
+        ISecretFilePermissionProvider? permissions,
+        bool? simulateWindows,
+        Func<string, string?>? getEnvironmentVariable,
+        string? defaultConfigDirectoryOverride)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(standardError);
@@ -49,6 +64,13 @@ public sealed class CrossPlatformSecretStore : ISecretStore
         _keyring = keyring ?? PlatformSecretKeyring.CreateDefault();
         _permissions = permissions ?? OsSecretFilePermissionProvider.Instance;
         _useWindowsDpapi = simulateWindows ?? OperatingSystem.IsWindows();
+
+        var canonicalConfigDir = CanonicalizeDirectoryPath(paths.ConfigDirectory);
+        _configDirectoryHash = ComputeConfigDirectoryHash(canonicalConfigDir);
+        _allowLegacyKeyringFallback = ShouldAllowLegacyKeyringFallback(
+            canonicalConfigDir,
+            getEnvironmentVariable ?? Environment.GetEnvironmentVariable,
+            defaultConfigDirectoryOverride);
     }
 
     /// <summary>
@@ -196,6 +218,15 @@ public sealed class CrossPlatformSecretStore : ISecretStore
                 {
                     return fromKeyring;
                 }
+
+                if (_allowLegacyKeyringFallback)
+                {
+                    var fromLegacy = _keyring.TryGetSecret(GetLegacyKeyringServiceName(normalizedScope), normalizedKey);
+                    if (fromLegacy is not null)
+                    {
+                        return fromLegacy;
+                    }
+                }
             }
             catch (SecretStoreException)
             {
@@ -266,6 +297,10 @@ public sealed class CrossPlatformSecretStore : ISecretStore
         if (!_useWindowsDpapi && _keyring.IsAvailable)
         {
             removed |= _keyring.DeleteSecret(GetKeyringServiceName(normalizedScope), normalizedKey);
+            if (_allowLegacyKeyringFallback)
+            {
+                removed |= _keyring.DeleteSecret(GetLegacyKeyringServiceName(normalizedScope), normalizedKey);
+            }
         }
 
         var filePath = GetScopeFilePath(_paths, normalizedScope);
@@ -298,6 +333,17 @@ public sealed class CrossPlatformSecretStore : ISecretStore
                     keys.Add(account.Trim());
                 }
             }
+
+            if (_allowLegacyKeyringFallback)
+            {
+                foreach (var account in _keyring.ListAccounts(GetLegacyKeyringServiceName(normalizedScope)))
+                {
+                    if (!string.IsNullOrWhiteSpace(account))
+                    {
+                        keys.Add(account.Trim());
+                    }
+                }
+            }
         }
 
         var filePath = GetScopeFilePath(_paths, normalizedScope);
@@ -317,7 +363,89 @@ public sealed class CrossPlatformSecretStore : ISecretStore
             .ToArray();
     }
 
-    private static string GetKeyringServiceName(string normalizedScope) => $"{KeyringServicePrefix}{normalizedScope}";
+    internal string GetKeyringServiceName(string normalizedScope)
+        => $"{KeyringServicePrefix}{_configDirectoryHash}.{normalizedScope}";
+
+    private static string GetLegacyKeyringServiceName(string normalizedScope)
+        => $"{KeyringServicePrefix}{normalizedScope}";
+
+    private static string ComputeConfigDirectoryHash(string canonicalConfigDirectory)
+    {
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(canonicalConfigDirectory));
+        return Convert.ToHexString(digest)[..16].ToLowerInvariant();
+    }
+
+    private static string CanonicalizeDirectoryPath(string directoryPath)
+    {
+        var fullPath = Path.GetFullPath(directoryPath);
+        var resolved = ResolvePathSymlinks(fullPath);
+        var trimmed = Path.TrimEndingDirectorySeparator(resolved);
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            return trimmed.ToLowerInvariant();
+        }
+
+        return trimmed;
+    }
+
+    private static string ResolvePathSymlinks(string fullPath)
+    {
+        var root = Path.GetPathRoot(fullPath);
+        if (string.IsNullOrEmpty(root))
+        {
+            return fullPath;
+        }
+
+        var relative = fullPath[root.Length..];
+        var current = root;
+        foreach (var segment in relative.Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            try
+            {
+                if (Directory.Exists(current))
+                {
+                    var target = new DirectoryInfo(current).ResolveLinkTarget(returnFinalTarget: true);
+                    if (target is not null)
+                    {
+                        current = target.FullName;
+                    }
+                }
+                else if (File.Exists(current))
+                {
+                    var target = new FileInfo(current).ResolveLinkTarget(returnFinalTarget: true);
+                    if (target is not null)
+                    {
+                        current = target.FullName;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Keep best-effort path when an ancestor cannot be inspected.
+            }
+        }
+
+        return Path.GetFullPath(current);
+    }
+
+    private static bool ShouldAllowLegacyKeyringFallback(
+        string canonicalConfigDirectory,
+        Func<string, string?> getEnvironmentVariable,
+        string? defaultConfigDirectoryOverride)
+    {
+        if (!string.IsNullOrWhiteSpace(getEnvironmentVariable("DOTRACK_HOME")))
+        {
+            return false;
+        }
+
+        var defaultConfigDir = defaultConfigDirectoryOverride
+            ?? HostPathsResolver.Resolve(getEnvironmentVariable: getEnvironmentVariable).ConfigDirectory;
+        var canonicalDefault = CanonicalizeDirectoryPath(defaultConfigDir);
+        return string.Equals(canonicalConfigDirectory, canonicalDefault, StringComparison.Ordinal);
+    }
 
     private void WarnIfOverlyPermissive(string filePath)
     {

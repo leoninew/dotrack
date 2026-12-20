@@ -328,7 +328,16 @@ public sealed class PluginLifecycleE2ETests(HostPluginPackageFixture fixture) : 
         var hostCredentialsFile = Path.Combine(_tempHome, "config", "credentials.json");
         var hostConfigFile = Path.Combine(_tempHome, "config", "config.json");
 
-        Assert.True(File.Exists(expectedSecretFile), $"Expected scoped secret file at '{expectedSecretFile}'.");
+        // On macOS with an unlocked login keychain, secrets are stored natively in Keychain without creating a plaintext file.
+        if (!OperatingSystem.IsMacOS())
+        {
+            Assert.True(File.Exists(expectedSecretFile), $"Expected scoped secret file at '{expectedSecretFile}'.");
+        }
+        else if (File.Exists(expectedSecretFile))
+        {
+            Assert.Contains(key, await File.ReadAllTextAsync(expectedSecretFile), StringComparison.Ordinal);
+        }
+
         Assert.False(File.Exists(hostCredentialsFile), "Plugin secrets must remain physically isolated from host credentials.json.");
         if (File.Exists(hostConfigFile))
         {
@@ -343,6 +352,37 @@ public sealed class PluginLifecycleE2ETests(HostPluginPackageFixture fixture) : 
         {
             Assert.True(doc.RootElement.GetProperty("found").GetBoolean());
             Assert.Equal(secretValue, doc.RootElement.GetProperty("value").GetString());
+        }
+
+        // 2b. A second isolated DOTRACK_HOME must NOT see secrets from the first home (verifies macOS Keychain isolation).
+        var secondHome = Path.Combine(Path.GetTempPath(), $"dotrack-m2-e2e-iso-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(secondHome);
+        try
+        {
+            var secondEnv = new Dictionary<string, string?> { ["DOTRACK_HOME"] = secondHome };
+            var installSecond = await RunHostAsync(["plugin", "install", fixture.BasicNupkgPath], extraEnv: secondEnv);
+            Assert.True(installSecond.ExitCode == ExitCodes.Success, installSecond.Stderr);
+
+            var getOtherHome = await RunHostAsync(
+                ["hello", "secret", "get", "--scope", scope, "--key", key, "--output", "json"],
+                extraEnv: secondEnv);
+            Assert.True(getOtherHome.ExitCode == ExitCodes.Success, $"isolated secret get failed:\n{getOtherHome.Stderr}\n{getOtherHome.Stdout}");
+            using var doc = JsonDocument.Parse(getOtherHome.Stdout);
+            Assert.False(doc.RootElement.GetProperty("found").GetBoolean());
+        }
+        finally
+        {
+            if (Directory.Exists(secondHome))
+            {
+                try
+                {
+                    Directory.Delete(secondHome, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Best-effort cleanup.
+                }
+            }
         }
 
         // 3. List & delete verify full cross-process CRUD lifecycle.

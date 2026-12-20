@@ -135,6 +135,107 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
     }
 
     [Fact]
+    public void NonWindows_WithAvailableKeyring_IsolatesDistinctConfigDirectories()
+    {
+        var homeA = Path.Combine(_tempDir, "home-a");
+        var homeB = Path.Combine(_tempDir, "home-b");
+        Directory.CreateDirectory(homeA);
+        Directory.CreateDirectory(homeB);
+
+        var pathsA = new TestHostPaths(homeA);
+        var pathsB = new TestHostPaths(homeB);
+        var keyring = new FakeSecretKeyring();
+        var permissions = new FakePermissionProvider(supportsPosix: true);
+        using var stderrA = new StringWriter();
+        using var stderrB = new StringWriter();
+
+        var storeA = new CrossPlatformSecretStore(pathsA, stderrA, keyring, permissions, simulateWindows: false);
+        var storeB = new CrossPlatformSecretStore(pathsB, stderrB, keyring, permissions, simulateWindows: false);
+
+        var serviceA = storeA.GetKeyringServiceName("dotrack.mirror");
+        var serviceB = storeB.GetKeyringServiceName("dotrack.mirror");
+        Assert.NotEqual(serviceA, serviceB);
+        Assert.Matches(@"^Dotrack\.Secrets\.[0-9a-f]{16}\.dotrack\.mirror$", serviceA);
+        Assert.Matches(@"^Dotrack\.Secrets\.[0-9a-f]{16}\.dotrack\.mirror$", serviceB);
+
+        storeA.SetSecret("dotrack.mirror", "device-private-key", "seed-home-a");
+        storeA.SetSecret("dotrack.mirror", "only-in-a", "extra-a");
+        storeB.SetSecret("dotrack.mirror", "device-private-key", "seed-home-b");
+
+        Assert.Equal("seed-home-a", storeA.TryGetSecret("dotrack.mirror", "device-private-key"));
+        Assert.Equal("seed-home-b", storeB.TryGetSecret("dotrack.mirror", "device-private-key"));
+        Assert.Equal(["device-private-key", "only-in-a"], storeA.ListKeys("dotrack.mirror"));
+        Assert.Equal(["device-private-key"], storeB.ListKeys("dotrack.mirror"));
+
+        Assert.True(storeA.DeleteSecret("dotrack.mirror", "device-private-key"));
+        Assert.Null(storeA.TryGetSecret("dotrack.mirror", "device-private-key"));
+        Assert.Equal("seed-home-b", storeB.TryGetSecret("dotrack.mirror", "device-private-key"));
+    }
+
+    [Fact]
+    public void NonWindows_WithAvailableKeyring_LegacyFallbackAppliesOnlyToDefaultConfigDirectoryWithoutDotrackHome()
+    {
+        var defaultRoot = Path.Combine(_tempDir, "default-home");
+        var customRoot = Path.Combine(_tempDir, "custom-home");
+        var defaultPaths = new TestHostPaths(defaultRoot);
+        var customPaths = new TestHostPaths(customRoot);
+
+        const string legacyService = "Dotrack.Secrets.dotrack.mirror";
+        var keyring = new FakeSecretKeyring();
+        keyring.SetSecret(legacyService, "legacy-key", "legacy-value");
+
+        var permissions = new FakePermissionProvider(supportsPosix: true);
+        using var stderr = new StringWriter();
+
+        // 1. Custom ConfigDirectory does NOT see legacy service entries.
+        var customStore = new CrossPlatformSecretStore(
+            customPaths,
+            stderr,
+            keyring,
+            permissions,
+            simulateWindows: false,
+            getEnvironmentVariable: static _ => null,
+            defaultConfigDirectoryOverride: defaultPaths.ConfigDirectory);
+        Assert.Null(customStore.TryGetSecret("dotrack.mirror", "legacy-key"));
+        Assert.Empty(customStore.ListKeys("dotrack.mirror"));
+        Assert.False(customStore.DeleteSecret("dotrack.mirror", "legacy-key"));
+
+        // 2. Setting DOTRACK_HOME disables legacy fallback even when pointing at the same ConfigDirectory.
+        var envOverrideStore = new CrossPlatformSecretStore(
+            defaultPaths,
+            stderr,
+            keyring,
+            permissions,
+            simulateWindows: false,
+            getEnvironmentVariable: static key => key == "DOTRACK_HOME" ? "/tmp/explicit-home" : null,
+            defaultConfigDirectoryOverride: defaultPaths.ConfigDirectory);
+        Assert.Null(envOverrideStore.TryGetSecret("dotrack.mirror", "legacy-key"));
+        Assert.Empty(envOverrideStore.ListKeys("dotrack.mirror"));
+        Assert.False(envOverrideStore.DeleteSecret("dotrack.mirror", "legacy-key"));
+
+        // 3. Default ConfigDirectory without DOTRACK_HOME seamlessly reads, lists, writes (namespaced), and deletes legacy entries.
+        var defaultStore = new CrossPlatformSecretStore(
+            defaultPaths,
+            stderr,
+            keyring,
+            permissions,
+            simulateWindows: false,
+            getEnvironmentVariable: static _ => null,
+            defaultConfigDirectoryOverride: defaultPaths.ConfigDirectory);
+        Assert.Equal("legacy-value", defaultStore.TryGetSecret("dotrack.mirror", "legacy-key"));
+        Assert.Equal(["legacy-key"], defaultStore.ListKeys("dotrack.mirror"));
+
+        defaultStore.SetSecret("dotrack.mirror", "new-key", "new-value");
+        Assert.Null(keyring.TryGetSecret(legacyService, "new-key"));
+        Assert.Equal("new-value", keyring.TryGetSecret(defaultStore.GetKeyringServiceName("dotrack.mirror"), "new-key"));
+        Assert.Equal(["legacy-key", "new-key"], defaultStore.ListKeys("dotrack.mirror"));
+
+        Assert.True(defaultStore.DeleteSecret("dotrack.mirror", "legacy-key"));
+        Assert.Null(defaultStore.TryGetSecret("dotrack.mirror", "legacy-key"));
+        Assert.Null(keyring.TryGetSecret(legacyService, "legacy-key"));
+    }
+
+    [Fact]
     public void WindowsDpapi_RoundTripsEncryptedPayloadAndRejectsCorruptCiphertext()
     {
         if (!OperatingSystem.IsWindows())
