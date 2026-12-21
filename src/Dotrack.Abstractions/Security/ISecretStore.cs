@@ -9,7 +9,7 @@ public interface ISecretStore
     /// <summary>
     /// Persists or updates <paramref name="value"/> under the isolated <paramref name="scope"/> and <paramref name="key"/>.
     /// </summary>
-    /// <param name="scope">The logical secret namespace (for example, a plugin identifier such as <c>"dotrack.mirror"</c>).</param>
+    /// <param name="scope">The logical secret namespace (for example, a plugin identifier such as <c>"acme.sample"</c>).</param>
     /// <param name="key">The secret key within <paramref name="scope"/>.</param>
     /// <param name="value">The secret value to protect and store.</param>
     /// <param name="options">Optional persistence options controlling headless fallback behavior.</param>

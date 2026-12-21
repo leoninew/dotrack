@@ -2,7 +2,7 @@
 # Dotrack one-line installer for Linux and macOS (POSIX sh compatible).
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --with dotrack-plugin-mirror
+#   curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --with <plugin-id>
 set -eu
 
 main() {

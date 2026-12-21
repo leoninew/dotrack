@@ -46,14 +46,14 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
     [Fact]
     public void GetScopeFilePath_PhysicallyIsolatesFromNuGetCredentialsAndOtherScopes()
     {
-        var mirrorPath = CrossPlatformSecretStore.GetScopeFilePath(_paths, "Dotrack.Plugin.Mirror");
+        var samplePath = CrossPlatformSecretStore.GetScopeFilePath(_paths, "Acme.Plugin.Sample");
         var otherPath = CrossPlatformSecretStore.GetScopeFilePath(_paths, "other-plugin");
         var nugetCredsPath = Path.Combine(_paths.ConfigDirectory, "credentials.json");
 
-        Assert.NotEqual(mirrorPath, otherPath);
-        Assert.NotEqual(mirrorPath, nugetCredsPath);
-        Assert.Contains($"{Path.DirectorySeparatorChar}secrets{Path.DirectorySeparatorChar}", mirrorPath, StringComparison.Ordinal);
-        Assert.EndsWith("dotrack.plugin.mirror.json", mirrorPath, StringComparison.Ordinal);
+        Assert.NotEqual(samplePath, otherPath);
+        Assert.NotEqual(samplePath, nugetCredsPath);
+        Assert.Contains($"{Path.DirectorySeparatorChar}secrets{Path.DirectorySeparatorChar}", samplePath, StringComparison.Ordinal);
+        Assert.EndsWith("acme.plugin.sample.json", samplePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -67,10 +67,10 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             permissions: new FakePermissionProvider(supportsPosix: true),
             simulateWindows: false);
 
-        var ex = Assert.Throws<SecretStoreException>(() => store.SetSecret("dotrack.mirror", "token", "super-secret"));
+        var ex = Assert.Throws<SecretStoreException>(() => store.SetSecret("acme.sample", "token", "super-secret"));
         Assert.Contains("AllowClearTextFallback", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("super-secret", ex.Message, StringComparison.Ordinal);
-        Assert.False(File.Exists(CrossPlatformSecretStore.GetScopeFilePath(_paths, "dotrack.mirror")));
+        Assert.False(File.Exists(CrossPlatformSecretStore.GetScopeFilePath(_paths, "acme.sample")));
     }
 
     [Fact]
@@ -85,32 +85,32 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             permissions: permissions,
             simulateWindows: false);
 
-        store.SetSecret("dotrack.mirror", "caller-token", "tok_12345", new SecretStoreOptions { AllowClearTextFallback = true });
-        store.SetSecret("dotrack.mirror", "agent-secret", "sec_67890", new SecretStoreOptions { AllowClearTextFallback = true });
+        store.SetSecret("acme.sample", "caller-token", "tok_12345", new SecretStoreOptions { AllowClearTextFallback = true });
+        store.SetSecret("acme.sample", "agent-secret", "sec_67890", new SecretStoreOptions { AllowClearTextFallback = true });
         store.SetSecret("other.plugin", "api-key", "other_key", new SecretStoreOptions { AllowClearTextFallback = true });
 
-        var scopePath = CrossPlatformSecretStore.GetScopeFilePath(_paths, "dotrack.mirror");
+        var scopePath = CrossPlatformSecretStore.GetScopeFilePath(_paths, "acme.sample");
         Assert.True(File.Exists(scopePath));
         Assert.Contains(scopePath, permissions.RestrictedPaths);
 
         // Verify scope isolation and sorted key listing.
-        Assert.Equal(["agent-secret", "caller-token"], store.ListKeys("dotrack.mirror"));
+        Assert.Equal(["agent-secret", "caller-token"], store.ListKeys("acme.sample"));
         Assert.Equal(["api-key"], store.ListKeys("other.plugin"));
-        Assert.Equal("tok_12345", store.TryGetSecret("dotrack.mirror", "caller-token"));
-        Assert.Null(store.TryGetSecret("dotrack.mirror", "api-key"));
+        Assert.Equal("tok_12345", store.TryGetSecret("acme.sample", "caller-token"));
+        Assert.Null(store.TryGetSecret("acme.sample", "api-key"));
         Assert.Empty(stderr.ToString());
 
         // Simulate overly permissive file mode -> stderr warning on read.
         permissions.OverlyPermissiveMode = "0644";
-        Assert.Equal("tok_12345", store.TryGetSecret("dotrack.mirror", "caller-token"));
+        Assert.Equal("tok_12345", store.TryGetSecret("acme.sample", "caller-token"));
         Assert.Contains("0644", stderr.ToString(), StringComparison.Ordinal);
         Assert.Contains("chmod 600", stderr.ToString(), StringComparison.Ordinal);
 
         // Delete removes only the specified key.
-        Assert.True(store.DeleteSecret("dotrack.mirror", "caller-token"));
-        Assert.False(store.DeleteSecret("dotrack.mirror", "caller-token"));
-        Assert.Null(store.TryGetSecret("dotrack.mirror", "caller-token"));
-        Assert.Equal(["agent-secret"], store.ListKeys("dotrack.mirror"));
+        Assert.True(store.DeleteSecret("acme.sample", "caller-token"));
+        Assert.False(store.DeleteSecret("acme.sample", "caller-token"));
+        Assert.Null(store.TryGetSecret("acme.sample", "caller-token"));
+        Assert.Equal(["agent-secret"], store.ListKeys("acme.sample"));
     }
 
     [Fact]
@@ -125,13 +125,13 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             permissions: new FakePermissionProvider(supportsPosix: true),
             simulateWindows: false);
 
-        store.SetSecret("dotrack.mirror", "device-key", "ed25519-priv-key");
+        store.SetSecret("acme.sample", "device-key", "ed25519-priv-key");
 
-        Assert.False(File.Exists(CrossPlatformSecretStore.GetScopeFilePath(_paths, "dotrack.mirror")));
-        Assert.Equal("ed25519-priv-key", store.TryGetSecret("dotrack.mirror", "device-key"));
-        Assert.Equal(["device-key"], store.ListKeys("dotrack.mirror"));
-        Assert.True(store.DeleteSecret("dotrack.mirror", "device-key"));
-        Assert.Null(store.TryGetSecret("dotrack.mirror", "device-key"));
+        Assert.False(File.Exists(CrossPlatformSecretStore.GetScopeFilePath(_paths, "acme.sample")));
+        Assert.Equal("ed25519-priv-key", store.TryGetSecret("acme.sample", "device-key"));
+        Assert.Equal(["device-key"], store.ListKeys("acme.sample"));
+        Assert.True(store.DeleteSecret("acme.sample", "device-key"));
+        Assert.Null(store.TryGetSecret("acme.sample", "device-key"));
     }
 
     [Fact]
@@ -152,24 +152,24 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
         var storeA = new CrossPlatformSecretStore(pathsA, stderrA, keyring, permissions, simulateWindows: false);
         var storeB = new CrossPlatformSecretStore(pathsB, stderrB, keyring, permissions, simulateWindows: false);
 
-        var serviceA = storeA.GetKeyringServiceName("dotrack.mirror");
-        var serviceB = storeB.GetKeyringServiceName("dotrack.mirror");
+        var serviceA = storeA.GetKeyringServiceName("acme.sample");
+        var serviceB = storeB.GetKeyringServiceName("acme.sample");
         Assert.NotEqual(serviceA, serviceB);
-        Assert.Matches(@"^Dotrack\.Secrets\.[0-9a-f]{16}\.dotrack\.mirror$", serviceA);
-        Assert.Matches(@"^Dotrack\.Secrets\.[0-9a-f]{16}\.dotrack\.mirror$", serviceB);
+        Assert.Matches(@"^Dotrack\.Secrets\.[0-9a-f]{16}\.acme\.sample$", serviceA);
+        Assert.Matches(@"^Dotrack\.Secrets\.[0-9a-f]{16}\.acme\.sample$", serviceB);
 
-        storeA.SetSecret("dotrack.mirror", "device-private-key", "seed-home-a");
-        storeA.SetSecret("dotrack.mirror", "only-in-a", "extra-a");
-        storeB.SetSecret("dotrack.mirror", "device-private-key", "seed-home-b");
+        storeA.SetSecret("acme.sample", "device-private-key", "seed-home-a");
+        storeA.SetSecret("acme.sample", "only-in-a", "extra-a");
+        storeB.SetSecret("acme.sample", "device-private-key", "seed-home-b");
 
-        Assert.Equal("seed-home-a", storeA.TryGetSecret("dotrack.mirror", "device-private-key"));
-        Assert.Equal("seed-home-b", storeB.TryGetSecret("dotrack.mirror", "device-private-key"));
-        Assert.Equal(["device-private-key", "only-in-a"], storeA.ListKeys("dotrack.mirror"));
-        Assert.Equal(["device-private-key"], storeB.ListKeys("dotrack.mirror"));
+        Assert.Equal("seed-home-a", storeA.TryGetSecret("acme.sample", "device-private-key"));
+        Assert.Equal("seed-home-b", storeB.TryGetSecret("acme.sample", "device-private-key"));
+        Assert.Equal(["device-private-key", "only-in-a"], storeA.ListKeys("acme.sample"));
+        Assert.Equal(["device-private-key"], storeB.ListKeys("acme.sample"));
 
-        Assert.True(storeA.DeleteSecret("dotrack.mirror", "device-private-key"));
-        Assert.Null(storeA.TryGetSecret("dotrack.mirror", "device-private-key"));
-        Assert.Equal("seed-home-b", storeB.TryGetSecret("dotrack.mirror", "device-private-key"));
+        Assert.True(storeA.DeleteSecret("acme.sample", "device-private-key"));
+        Assert.Null(storeA.TryGetSecret("acme.sample", "device-private-key"));
+        Assert.Equal("seed-home-b", storeB.TryGetSecret("acme.sample", "device-private-key"));
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
         var defaultPaths = new TestHostPaths(defaultRoot);
         var customPaths = new TestHostPaths(customRoot);
 
-        const string legacyService = "Dotrack.Secrets.dotrack.mirror";
+        const string legacyService = "Dotrack.Secrets.acme.sample";
         var keyring = new FakeSecretKeyring();
         keyring.SetSecret(legacyService, "legacy-key", "legacy-value");
 
@@ -196,9 +196,9 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             simulateWindows: false,
             getEnvironmentVariable: static _ => null,
             defaultConfigDirectoryOverride: defaultPaths.ConfigDirectory);
-        Assert.Null(customStore.TryGetSecret("dotrack.mirror", "legacy-key"));
-        Assert.Empty(customStore.ListKeys("dotrack.mirror"));
-        Assert.False(customStore.DeleteSecret("dotrack.mirror", "legacy-key"));
+        Assert.Null(customStore.TryGetSecret("acme.sample", "legacy-key"));
+        Assert.Empty(customStore.ListKeys("acme.sample"));
+        Assert.False(customStore.DeleteSecret("acme.sample", "legacy-key"));
 
         // 2. Setting DOTRACK_HOME disables legacy fallback even when pointing at the same ConfigDirectory.
         var envOverrideStore = new CrossPlatformSecretStore(
@@ -209,9 +209,9 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             simulateWindows: false,
             getEnvironmentVariable: static key => key == "DOTRACK_HOME" ? "/tmp/explicit-home" : null,
             defaultConfigDirectoryOverride: defaultPaths.ConfigDirectory);
-        Assert.Null(envOverrideStore.TryGetSecret("dotrack.mirror", "legacy-key"));
-        Assert.Empty(envOverrideStore.ListKeys("dotrack.mirror"));
-        Assert.False(envOverrideStore.DeleteSecret("dotrack.mirror", "legacy-key"));
+        Assert.Null(envOverrideStore.TryGetSecret("acme.sample", "legacy-key"));
+        Assert.Empty(envOverrideStore.ListKeys("acme.sample"));
+        Assert.False(envOverrideStore.DeleteSecret("acme.sample", "legacy-key"));
 
         // 3. Default ConfigDirectory without DOTRACK_HOME seamlessly reads, lists, writes (namespaced), and deletes legacy entries.
         var defaultStore = new CrossPlatformSecretStore(
@@ -222,16 +222,16 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             simulateWindows: false,
             getEnvironmentVariable: static _ => null,
             defaultConfigDirectoryOverride: defaultPaths.ConfigDirectory);
-        Assert.Equal("legacy-value", defaultStore.TryGetSecret("dotrack.mirror", "legacy-key"));
-        Assert.Equal(["legacy-key"], defaultStore.ListKeys("dotrack.mirror"));
+        Assert.Equal("legacy-value", defaultStore.TryGetSecret("acme.sample", "legacy-key"));
+        Assert.Equal(["legacy-key"], defaultStore.ListKeys("acme.sample"));
 
-        defaultStore.SetSecret("dotrack.mirror", "new-key", "new-value");
+        defaultStore.SetSecret("acme.sample", "new-key", "new-value");
         Assert.Null(keyring.TryGetSecret(legacyService, "new-key"));
-        Assert.Equal("new-value", keyring.TryGetSecret(defaultStore.GetKeyringServiceName("dotrack.mirror"), "new-key"));
-        Assert.Equal(["legacy-key", "new-key"], defaultStore.ListKeys("dotrack.mirror"));
+        Assert.Equal("new-value", keyring.TryGetSecret(defaultStore.GetKeyringServiceName("acme.sample"), "new-key"));
+        Assert.Equal(["legacy-key", "new-key"], defaultStore.ListKeys("acme.sample"));
 
-        Assert.True(defaultStore.DeleteSecret("dotrack.mirror", "legacy-key"));
-        Assert.Null(defaultStore.TryGetSecret("dotrack.mirror", "legacy-key"));
+        Assert.True(defaultStore.DeleteSecret("acme.sample", "legacy-key"));
+        Assert.Null(defaultStore.TryGetSecret("acme.sample", "legacy-key"));
         Assert.Null(keyring.TryGetSecret(legacyService, "legacy-key"));
     }
 
@@ -247,22 +247,22 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
         var store = new CrossPlatformSecretStore(_paths, stderr, simulateWindows: true);
 
         const string secretValue = "dpapi-protected-relay-secret-value";
-        store.SetSecret("dotrack.mirror", "relay-secret", secretValue);
+        store.SetSecret("acme.sample", "relay-secret", secretValue);
 
-        var filePath = CrossPlatformSecretStore.GetScopeFilePath(_paths, "dotrack.mirror");
+        var filePath = CrossPlatformSecretStore.GetScopeFilePath(_paths, "acme.sample");
         Assert.True(File.Exists(filePath));
         var rawFileText = File.ReadAllText(filePath);
         Assert.DoesNotContain(secretValue, rawFileText, StringComparison.Ordinal);
         Assert.Contains("\"dpapi\"", rawFileText, StringComparison.OrdinalIgnoreCase);
 
-        Assert.Equal(secretValue, store.TryGetSecret("dotrack.mirror", "relay-secret"));
-        Assert.Equal(["relay-secret"], store.ListKeys("dotrack.mirror"));
+        Assert.Equal(secretValue, store.TryGetSecret("acme.sample", "relay-secret"));
+        Assert.Equal(["relay-secret"], store.ListKeys("acme.sample"));
 
         // Corrupt ciphertext -> SecretStoreException without leaking raw value.
         File.WriteAllText(
             filePath,
             """{"schemaVersion":1,"entries":{"relay-secret":{"protection":"dpapi","secretPayload":"not-valid-base64!!!"}}}""");
-        var ex = Assert.Throws<SecretStoreException>(() => store.TryGetSecret("dotrack.mirror", "relay-secret"));
+        var ex = Assert.Throws<SecretStoreException>(() => store.TryGetSecret("acme.sample", "relay-secret"));
         Assert.Contains("DPAPI", ex.Message, StringComparison.Ordinal);
     }
 
@@ -284,7 +284,7 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
 
         Assert.Equal(ExitCodes.Success, exitCode);
         Assert.Equal("stored-ok", stdout.ToString().Trim());
-        Assert.Equal("tok_abc", memoryStore.TryGetSecret("dotrack.mirror", "token"));
+        Assert.Equal("tok_abc", memoryStore.TryGetSecret("acme.sample", "token"));
     }
 
     [Fact]
@@ -296,17 +296,17 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
         Assert.True(keyring.IsAvailable);
 
         const string complexSecret = "seed_\"quotes\"_中文\nline2";
-        keyring.SetSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key", complexSecret);
+        keyring.SetSecret("Dotrack.Secrets.acme.sample", "device-private-key", complexSecret);
 
         // Secret must NEVER appear in process argv — only interactive `-i` with encoded stdin payload.
         var setCall = runner.Invocations.Last();
         Assert.Equal(["-i"], setCall.Arguments);
         Assert.NotNull(setCall.StandardInput);
         Assert.DoesNotContain(complexSecret, string.Join(' ', setCall.Arguments), StringComparison.Ordinal);
-        Assert.Contains("add-generic-password -U -s \"Dotrack.Secrets.dotrack.mirror\" -a \"device-private-key\" -w dtk1:", setCall.StandardInput, StringComparison.Ordinal);
+        Assert.Contains("add-generic-password -U -s \"Dotrack.Secrets.acme.sample\" -a \"device-private-key\" -w dtk1:", setCall.StandardInput, StringComparison.Ordinal);
 
-        Assert.Equal(complexSecret, keyring.TryGetSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
-        Assert.Null(keyring.TryGetSecret("Dotrack.Secrets.dotrack.mirror", "missing-key"));
+        Assert.Equal(complexSecret, keyring.TryGetSecret("Dotrack.Secrets.acme.sample", "device-private-key"));
+        Assert.Null(keyring.TryGetSecret("Dotrack.Secrets.acme.sample", "missing-key"));
 
         // Verify `dump-keychain` parser filters strictly by `class: "genp"` and matching service name.
         runner.DumpKeychainOutput = """
@@ -314,11 +314,11 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             class: "genp"
             attributes:
                 "acct"<blob>="device-private-key"
-                "svce"<blob>="Dotrack.Secrets.dotrack.mirror"
+                "svce"<blob>="Dotrack.Secrets.acme.sample"
             class: "genp"
             attributes:
                 "acct"<blob>="device-grant-token:win-node"
-                "svce"<blob>="Dotrack.Secrets.dotrack.mirror"
+                "svce"<blob>="Dotrack.Secrets.acme.sample"
             class: "genp"
             attributes:
                 "acct"<blob>="other-key"
@@ -326,13 +326,13 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             class: "inet"
             attributes:
                 "acct"<blob>="ignored-inet"
-                "svce"<blob>="Dotrack.Secrets.dotrack.mirror"
+                "svce"<blob>="Dotrack.Secrets.acme.sample"
             """;
 
-        Assert.Equal(["device-grant-token:win-node", "device-private-key"], keyring.ListAccounts("Dotrack.Secrets.dotrack.mirror"));
-        Assert.True(keyring.DeleteSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
-        Assert.False(keyring.DeleteSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
-        Assert.Null(keyring.TryGetSecret("Dotrack.Secrets.dotrack.mirror", "device-private-key"));
+        Assert.Equal(["device-grant-token:win-node", "device-private-key"], keyring.ListAccounts("Dotrack.Secrets.acme.sample"));
+        Assert.True(keyring.DeleteSecret("Dotrack.Secrets.acme.sample", "device-private-key"));
+        Assert.False(keyring.DeleteSecret("Dotrack.Secrets.acme.sample", "device-private-key"));
+        Assert.Null(keyring.TryGetSecret("Dotrack.Secrets.acme.sample", "device-private-key"));
     }
 
     [Fact]
@@ -354,7 +354,7 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             permissions: new FakePermissionProvider(supportsPosix: true),
             simulateWindows: false);
 
-        var ex = Assert.Throws<SecretStoreException>(() => strictStore.SetSecret("dotrack.mirror", "device-private-key", "secret-abc"));
+        var ex = Assert.Throws<SecretStoreException>(() => strictStore.SetSecret("acme.sample", "device-private-key", "secret-abc"));
         Assert.Contains("User interaction is not allowed", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-abc", ex.Message, StringComparison.Ordinal);
 
@@ -369,14 +369,14 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             simulateWindows: false);
 
         fallbackStore.SetSecret(
-            "dotrack.mirror",
+            "acme.sample",
             "device-private-key",
             "secret-abc",
             new SecretStoreOptions { AllowClearTextFallback = true });
 
         Assert.Contains("falling back to owner-only (0600)", stderr2.ToString(), StringComparison.Ordinal);
-        Assert.Equal("secret-abc", fallbackStore.TryGetSecret("dotrack.mirror", "device-private-key"));
-        Assert.Contains(CrossPlatformSecretStore.GetScopeFilePath(_paths, "dotrack.mirror"), permissions.RestrictedPaths);
+        Assert.Equal("secret-abc", fallbackStore.TryGetSecret("acme.sample", "device-private-key"));
+        Assert.Contains(CrossPlatformSecretStore.GetScopeFilePath(_paths, "acme.sample"), permissions.RestrictedPaths);
     }
 
     [Fact]
@@ -395,8 +395,8 @@ public sealed class CrossPlatformSecretStoreTests : IDisposable
             Assert.Same(injectedStore, context.Secrets);
             Assert.Same(injectedStore, context.Services.GetRequiredService<ISecretStore>());
 
-            context.Secrets.SetSecret("dotrack.mirror", "token", "tok_abc");
-            Assert.Equal("tok_abc", context.Secrets.TryGetSecret("dotrack.mirror", "token"));
+            context.Secrets.SetSecret("acme.sample", "token", "tok_abc");
+            Assert.Equal("tok_abc", context.Secrets.TryGetSecret("acme.sample", "token"));
             context.Output.WriteResultLine("stored-ok");
             return Task.FromResult(ExitCodes.Success);
         }
