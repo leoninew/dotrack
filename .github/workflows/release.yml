@@ -126,7 +126,7 @@ jobs:
           )
 
       - name: Archive NuGet release artifacts (Actions only, never GitHub Release)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dotrack-nuget-release-${{ steps.meta.outputs.version }}
           path: artifacts/release/*
@@ -216,7 +216,7 @@ jobs:
           DOTNET_ROOT="" "${TMP_SMOKE}/dotrack" --version
 
       - name: Upload single-file host archive (${{ matrix.rid }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dotrack-host-binary-${{ matrix.rid }}
           path: |
@@ -271,7 +271,7 @@ jobs:
           )
 
       - name: Archive consolidated host binaries and checksums.txt
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dotrack-host-binaries-${{ needs.nuget-release.outputs.version }}
           path: ./artifacts/host-dist/*
