@@ -1,68 +1,70 @@
-# Dotrack 使用手册
+English | [简体中文](README.zh-CN.md)
 
-Dotrack（命令 `dotrack`）是一个可以通过插件扩展功能的跨平台命令行工具。它自带多环境配置、插件管理、插件源管理、Shell 自动补全和环境自检，具体业务命令通过安装对应插件获取。
+# Dotrack User Manual
 
-## 三步上手
+Dotrack (`dotrack`) is a cross-platform, plugin-extensible CLI tool. It ships with multi-profile configuration, plugin management, source management, shell autocompletion, and environment diagnostics out of the box—while specific domain commands are added by installing plugins.
 
-### 1. 安装 Dotrack
+## Get Started in 3 Steps
 
-Linux / macOS：
+### 1. Install Dotrack
+
+Linux / macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh
 ```
 
-Windows（在 PowerShell 中运行）：
+Windows (run in PowerShell):
 
-```bash
+```powershell
 irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
 ```
 
-验证安装成功：
+Verify the installation:
 
 ```bash
 dotrack version
 ```
 
-### 2. 安装需要的插件
+### 2. Install the Plugins You Need
 
 ```bash
 dotrack plugin install <plugin-id>
 dotrack plugin list
 ```
 
-如果安装时就已经知道要装哪个插件，也可以在安装脚本里一步完成（详见 [安装与升级](dotrack/安装与升级.md)）。
+If you already know which plugin(s) you want at install time, you can install them in the same step using the installer script (see [Install & Upgrade](en/dotrack/install-and-upgrade.md)).
 
-### 3. 开始使用插件命令
+### 3. Start Using Plugin Commands
 
-插件安装完成后，它提供的顶层命令会直接出现在 `dotrack` 下，运行 `dotrack --help` 可以看到所有可用命令。
+Once installed, a plugin's top-level commands appear directly under `dotrack`. Run `dotrack --help` to see all available commands.
 
-## 手册目录
+## Manual Contents
 
-本手册按「Dotrack 底座」和「Dotrack 插件能力」两部分组织：
+This manual is organized into two sections: **Dotrack Core** and **Plugins**:
 
-### Dotrack 底座
+### Dotrack Core
 
-| 文档 | 内容 |
+| Guide | Topics |
 | --- | --- |
-| [安装与升级](dotrack/安装与升级.md) | 一键安装脚本、`dotnet tool` 安装、查看版本、升级卸载与数据目录说明 |
-| [配置与排障](dotrack/配置与排障.md) | 多环境 Profile 配置、敏感项隐藏、Shell 自动补全、`doctor` 自检与应急恢复 |
+| [Install & Upgrade](en/dotrack/install-and-upgrade.md) | One-line installer scripts, `dotnet tool` installation, version checks, upgrading, uninstalling, and data directories |
+| [Configuration & Troubleshooting](en/dotrack/config-and-troubleshooting.md) | Multi-profile configuration, sensitive value masking, shell autocompletion, `doctor` diagnostics, and emergency recovery |
 
-### Dotrack 插件能力
+### Plugins
 
-| 文档 | 内容 |
+| Guide | Topics |
 | --- | --- |
-| [插件管理](plugins/插件管理.md) | 安装、升级、启停、卸载插件，以及本地开发目录直连调试 |
-| [插件源与认证](plugins/插件源与认证.md) | 添加私有 NuGet 源或本地目录源，安全配置访问凭据 |
-| [开发你的插件](plugins/开发你的插件.md) | 用脚手架创建、调试并打包一个自定义 Dotrack 插件 |
+| [Managing Plugins](en/plugins/manage-plugins.md) | Installing, upgrading, enabling/disabling, uninstalling plugins, and linking local build directories |
+| [Plugin Sources & Authentication](en/plugins/sources-and-auth.md) | Adding private NuGet feeds or local directory sources and configuring credentials securely |
+| [Building Your Own Plugin](en/plugins/build-a-plugin.md) | Scaffolding, debugging, and packaging a custom Dotrack plugin |
 
-## 常用全局选项
+## Common Global Options
 
-以下选项可用于所有 `dotrack` 命令，放在子命令前后均可：
+These options work on all `dotrack` commands and may be placed before or after subcommands:
 
-| 选项 | 说明 |
+| Option | Description |
 | --- | --- |
-| `--profile <name>` | 指定本次命令使用的配置 Profile |
-| `--output text\|json` | 切换输出格式（`--output-format` 等价，适合脚本解析） |
-| `--verbose` | 在标准错误（`stderr`）输出更详细的诊断日志 |
-| `--no-plugin` | 本次运行跳过所有插件，用于插件异常时排查或卸载 |
+| `--profile <name>` | Select the configuration profile for this invocation |
+| `--output text\|json` | Switch output format (`--output-format` is an alias; ideal for scripting) |
+| `--verbose` | Print detailed diagnostic logs to standard error (`stderr`) |
+| `--no-plugin` | Skip all plugins for this run when diagnosing or uninstalling a broken plugin |

@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # Dotrack White-Label Host Sample (`acme`)
 
 Demonstrates embedding `Dotrack.Core` and `Dotrack.Plugins` to build a custom-branded CLI (`AcmeCli` / `acme` / `ACME_`) with built-in `version`, `config`, `completion`, `plugin`, `source`, `doctor`, and isolated ALC plugin loading.

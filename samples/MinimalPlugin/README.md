@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # Dotrack Minimal Plugin Sample
 
 Demonstrates a minimal dual-target (`net8.0;net10.0`) Dotrack plugin with declarative commands, dependency injection, layered configuration lookup, `--output text|json`, and automatic `Dotrack.Sdk` packaging.

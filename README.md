@@ -1,71 +1,80 @@
+English | [简体中文](README.zh-CN.md)
+
 # Dotrack
 
-基于 .NET（`net8.0` / `net10.0`）的模块化、插件化 CLI 平台底座。
+A modular, plugin-based CLI platform foundation built on modern .NET (`net8.0` / `net10.0`).
 
-Dotrack 提供自包含单文件命令行宿主（`dotrack`）、声明式插件开发 SDK、基于 NuGet 源与随包内置双通道的插件隔离加载运行时（`AssemblyLoadContext`）、多 Profile 分层配置、跨平台密钥托管、Shell 自动补全与 `doctor` 诊断。本仓库仅承载平台底座与最小示例，不包含具体业务插件。
+Dotrack provides a self-contained single-file CLI host (`dotrack`), a declarative plugin development SDK, an isolated plugin runtime (`AssemblyLoadContext`) supporting both NuGet feeds and bundled plugins, multi-profile layered configuration, cross-platform secret storage, shell autocompletion, and `doctor` diagnostics. This repository contains only the platform foundation and minimal samples—no domain-specific business plugins.
 
-## 安装
+## Installation
 
-无需预装 `.NET SDK`，直接安装自包含单文件 `dotrack`（默认校验 GitHub Release `checksums.txt` SHA-256）：
+Install the self-contained single-file `dotrack` binary without preinstalling the `.NET SDK` (verifies GitHub Release `checksums.txt` SHA-256 by default):
 
-**Linux / macOS：**
+**Linux / macOS:**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh
 dotrack plugin install <plugin-id>
 ```
 
-**Windows（PowerShell）：**
+**Windows (PowerShell):**
 
 ```powershell
 irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
 dotrack plugin install <plugin-id>
 ```
 
-可在安装时通过 `--with <pluginId>`（Windows 管道模式设 `$env:DOTRACK_WITH = '<pluginId>'`）顺带安装插件。已有 .NET 8/10 SDK 的开发者也可用全局工具安装：
+You can also install plugins during setup by passing `--with <pluginId>` (or setting `$env:DOTRACK_WITH = '<pluginId>'` before piping on Windows). Developers with the .NET 8 or .NET 10 SDK installed can alternatively install Dotrack as a .NET global tool:
 
 ```bash
 dotnet tool install -g Dotrack.Host
 ```
 
-## 内置命令
+## Built-in Commands
 
-所有内置命令均支持 `--output text|json`、`--profile <name>` 与 `--no-plugin`（排障保护模式）：
+All built-in commands support `--output text|json`, `--profile <name>`, and `--no-plugin` (safe troubleshooting mode):
 
-| 命令 | 用途 |
+| Command | Purpose |
 | --- | --- |
-| `dotrack version` | 查看宿主版本、运行时框架与 `HostApiVersion` |
-| `dotrack plugin <init\|install\|upgrade\|link\|unlink\|list\|info\|enable\|disable\|uninstall>` | 插件脚手架、安装/升级回滚、本地开发直连与启停管理 |
-| `dotrack source <add\|remove\|list\|enable\|disable>` | 管理公有/私有 NuGet 源与本地目录源 |
-| `dotrack config <get\|set\|unset\|list\|reset\|path>` | 管理多 Profile 分层配置（敏感键默认掩码） |
-| `dotrack doctor [--skip-network] [--strict]` | 校验路径权限、配置、插件 SHA-256 完整性与命令索引 |
-| `dotrack completion <powershell\|bash\|zsh>` | 生成 Shell 自动补全脚本 |
+| `dotrack version` | Show host version, runtime framework, and `HostApiVersion` |
+| `dotrack plugin <init\|install\|upgrade\|link\|unlink\|list\|info\|enable\|disable\|uninstall>` | Scaffold plugins, install/upgrade with rollback, link local builds, and manage plugin state |
+| `dotrack source <add\|remove\|list\|enable\|disable>` | Manage public/private NuGet feeds and local directory sources |
+| `dotrack config <get\|set\|unset\|list\|reset\|path>` | Manage multi-profile layered configuration (sensitive keys masked by default) |
+| `dotrack doctor [--skip-network] [--strict]` | Verify path permissions, config syntax, plugin SHA-256 integrity, and command index |
+| `dotrack completion <powershell\|bash\|zsh>` | Generate shell autocompletion scripts |
 
-## 5 包结构
+## 5-Package Architecture
 
-| 包名 | 职责 |
+| Package | Responsibility |
 | --- | --- |
-| `Dotrack.Abstractions` | 公共契约（`HostApiVersion 0.2`：命令、输出、标准流、密钥存储与插件元数据） |
-| `Dotrack.Core` | 命令引擎、多 Profile 分层配置、脱敏日志、跨平台密钥存储与 `DotrackHostBuilder` |
-| `Dotrack.Plugins` | 插件清单校验、`AssemblyLoadContext` 懒加载、随包 `[bundled]` 发现、NuGet 客户端与 `doctor` |
-| `Dotrack.Sdk` | 插件自动打包 MSBuild 目标与 `MetadataLoadContext` 静态契约扫描 |
-| `Dotrack.Host` | 官方 `dotrack` CLI 入口 |
+| `Dotrack.Abstractions` | Public contracts (`HostApiVersion 0.2`: commands, output, standard streams, secret storage, and plugin metadata) |
+| `Dotrack.Core` | Command engine, multi-profile layered configuration, redacted logging, cross-platform secret store, and `DotrackHostBuilder` |
+| `Dotrack.Plugins` | Manifest validation, lazy `AssemblyLoadContext` loading, `[bundled]` plugin discovery, NuGet client, and `doctor` |
+| `Dotrack.Sdk` | Automatic plugin packaging MSBuild targets and `MetadataLoadContext` static contract scanning |
+| `Dotrack.Host` | Official `dotrack` CLI entry point |
 
-## 源码构建与验证
+## Building and Verifying from Source
 
-环境要求：.NET 10 SDK（见 `global.json`），双目标输出 `net8.0` 与 `net10.0`。
+Prerequisite: .NET 10 SDK (see `global.json`), dual-targeting `net8.0` and `net10.0`.
 
 ```bash
 dotnet build Dotrack.sln -c Release
 dotnet test Dotrack.sln -c Release --no-build
-bash scripts/verify-e2e.sh      # 在隔离 DOTRACK_HOME 下运行打包 → 脚手架 → 安装 → doctor 全链路验证
+bash scripts/verify-e2e.sh      # Run pack -> scaffold -> install -> doctor E2E verification under an isolated DOTRACK_HOME
 ```
 
-## 文档与示例
+## Documentation & Samples
 
-- [插件开发手册](docs/plugin-development.md)
-- [私有源、配置与运维指南](docs/private-sources-and-ops.md)
-- [架构设计](docs/architecture.md)
-- [范围边界与路线图](docs/roadmap.md)
-- [最小插件与白标宿主示例](samples/README.md)（[MinimalPlugin](samples/MinimalPlugin/README.md) / [WhiteLabelHost](samples/WhiteLabelHost/README.md)）
-- [仓库开发约定](AGENTS.md)
+- [User Manual](docs/usage/README.md) — end-user guide for installing Dotrack, managing plugins, configuring private sources, and troubleshooting
+- [Plugin Development Guide](docs/plugin-development.md) — declarative commands, DI, streams, `ISecretStore`, local linking, and `Dotrack.Sdk` packaging
+- [Private Sources, Configuration & Operations Guide](docs/private-sources-and-ops.md) — NuGet source auth, 5-level credential resolution, multi-profile config, shell completion, and `doctor`
+- [Architecture Design](docs/architecture.md) — module topology, command engine contracts, ALC isolation whitelist, and manifest schema
+- [Scope & Roadmap](docs/roadmap.md) — product boundaries and M1–M4 milestones
+- [Minimal Plugin & White-Label Host Samples](samples/README.md) ([MinimalPlugin](samples/MinimalPlugin/README.md) / [WhiteLabelHost](samples/WhiteLabelHost/README.md))
+- [Repository Development Conventions](AGENTS.md)
+
+## Contributing, Security & License
+
+- [Contributing Guide](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+- [MIT License](LICENSE)
