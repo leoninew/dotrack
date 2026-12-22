@@ -15,8 +15,8 @@
     <PackageVersion Include="System.CommandLine" Version="2.0.16" />
 
     <!-- Native NuGet client libraries & DPAPI (encapsulated in Dotrack.Plugins) -->
-    <PackageVersion Include="NuGet.Configuration" Version="7.9.1" />
-    <PackageVersion Include="NuGet.Packaging" Version="7.9.1" />
+    <PackageVersion Include="NuGet.Configuration" Version="8.0.1" />
+    <PackageVersion Include="NuGet.Packaging" Version="8.0.1" />
     <PackageVersion Include="NuGet.Protocol" Version="7.9.1" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
 
