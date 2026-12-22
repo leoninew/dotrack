@@ -1,0 +1,36 @@
+name: Bug Report
+description: Report a bug in Dotrack CLI, SDK, or plugin runtime
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Clearly describe what happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands and minimal steps to reproduce the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `dotrack version --output json` and OS / architecture.
+      placeholder: |
+        - OS: Windows 11 x64 / Ubuntu 24.04 x64 / macOS arm64
+        - dotrack version:
+        - .NET SDK (if applicable):
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Output
+      description: Relevant `stderr` / `--verbose` output (please redact any secrets or tokens).
+      render: shell
