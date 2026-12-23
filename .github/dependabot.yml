@@ -12,6 +12,13 @@ updates:
       # Dotrack.Sdk ships a net8.0 MSBuild task compatible with .NET 8 SDK (MSBuild 17.x).
       - dependency-name: "Microsoft.Build.Utilities.Core"
         versions: [">= 18.0.0"]
+      - dependency-name: "System.Reflection.MetadataLoadContext"
+        versions: [">= 9.0.0"]
+      # Keep native net8.0 target support (NuGet 8.x and ProtectedData 10+/11+ drop native net8.0).
+      - dependency-name: "NuGet.*"
+        versions: [">= 8.0.0"]
+      - dependency-name: "System.Security.Cryptography.ProtectedData"
+        versions: [">= 10.0.0"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

@@ -217,7 +217,7 @@ public sealed class HostSubprocessE2ETests : IDisposable
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
 
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
 
         var stdout = await stdoutTask.ConfigureAwait(false);

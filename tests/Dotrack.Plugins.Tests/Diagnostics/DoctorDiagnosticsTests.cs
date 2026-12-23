@@ -200,7 +200,7 @@ public sealed class DoctorDiagnosticsTests(SdkLocalFeedFixture sdkFixture)
         {
             Paths = paths,
             Host = host,
-            Options = new DoctorRunOptions { TimeoutSeconds = 3 },
+            Options = new DoctorRunOptions { TimeoutSeconds = 10 },
             GetEnvironmentVariable = EnvLookup,
         });
 

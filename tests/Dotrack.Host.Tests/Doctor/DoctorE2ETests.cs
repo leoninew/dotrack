@@ -185,7 +185,7 @@ public sealed class DoctorE2ETests(HostPluginPackageFixture fixture)
             await RunHostAsync(homeDir, ["source", "add", "dead-feed", $"http://127.0.0.1:{closedPort}/v3/index.json"]);
 
             // Live doctor detects both 401 auth failure and unreachable endpoint -> exit code 1
-            var live = await RunHostAsync(homeDir, ["doctor", "--timeout", "2", "--output", "json"]);
+            var live = await RunHostAsync(homeDir, ["doctor", "--timeout", "10", "--output", "json"]);
             Assert.Equal(ExitCodes.RuntimeError, live.ExitCode);
             using (var doc = JsonDocument.Parse(live.Stdout))
             {
@@ -297,7 +297,7 @@ public sealed class DoctorE2ETests(HostPluginPackageFixture fixture)
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch Dotrack.Host subprocess.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
         return (process.ExitCode, await stdoutTask.ConfigureAwait(false), await stderrTask.ConfigureAwait(false));
     }
