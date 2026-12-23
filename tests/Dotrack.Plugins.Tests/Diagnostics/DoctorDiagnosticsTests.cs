@@ -225,7 +225,7 @@ public sealed class DoctorDiagnosticsTests(SdkLocalFeedFixture sdkFixture)
         Assert.Equal(DoctorCheckStatus.Pass, skipResults.Single(r => r.Name == "source.auth-fail-http").Status);
 
         // 3. Timeout handling with delayed inner handler (1s timeout triggers cleanly without hanging)
-        using var slowHandler = new DelayedHttpMessageHandler(TimeSpan.FromSeconds(10));
+        using var slowHandler = new DelayedHttpMessageHandler(Timeout.InfiniteTimeSpan);
         var timeoutResults = await check.RunAsync(new DoctorContext
         {
             Paths = paths,
