@@ -2,7 +2,7 @@
 
 # Dotrack 架构设计
 
-状态：**已实现并通过 M1–M4 及 `v0.0.2`（`HostApiVersion 0.2`）全量双目标验收（`net8.0;net10.0`）**
+状态：**已实现并通过 M1–M4 及 `v0.0.4`（`HostApiVersion 0.2`）全量双目标验收（`net8.0;net10.0`）**
 
 关联文档：[README](../README.zh-CN.md) · [插件开发手册](plugin-development.zh-CN.md) · [私有源与运维指南](private-sources-and-ops.zh-CN.md) · [范围边界与演进路线图](roadmap.zh-CN.md) · [前代原型复盘](background-audit.zh-CN.md) · [仓库开发约定](../AGENTS.zh-CN.md)
 

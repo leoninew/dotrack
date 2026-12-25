@@ -2,7 +2,7 @@ English | [简体中文](architecture.zh-CN.md)
 
 # Dotrack Architecture Design
 
-Status: **Implemented and verified across M1–M4 and `v0.0.2` (`HostApiVersion 0.2`) for dual targets (`net8.0;net10.0`)**
+Status: **Implemented and verified across M1–M4 and `v0.0.4` (`HostApiVersion 0.2`) for dual targets (`net8.0;net10.0`)**
 
 Related docs: [README](../README.md) · [Plugin Development Guide](plugin-development.md) · [Private Sources & Operations Guide](private-sources-and-ops.md) · [Scope & Roadmap](roadmap.md) · [Prototype Audit](background-audit.md) · [Repository Conventions](../AGENTS.md)
 
