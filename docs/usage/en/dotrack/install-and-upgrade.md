@@ -29,7 +29,7 @@ Common flags:
 curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --with <plugin-id>
 
 # Pin a specific version or custom installation directory
-curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --version 0.0.3 --install-dir /usr/local/bin
+curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --version 0.0.4 --install-dir /usr/local/bin
 
 # Force re-downloading and overwriting the same version
 curl -fsSL https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.sh | sh -s -- --force
@@ -53,7 +53,7 @@ $env:DOTRACK_WITH = '<plugin-id>'
 irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
 ```
 
-Other supported variables: `$env:DOTRACK_VERSION = '0.0.3'` (pin version), `$env:DOTRACK_INSTALL_DIR = 'C:/tools/dotrack'` (custom directory), and `$env:DOTRACK_FORCE = '1'` (force overwrite of the same version).
+Other supported variables: `$env:DOTRACK_VERSION = '0.0.4'` (pin version), `$env:DOTRACK_INSTALL_DIR = 'C:/tools/dotrack'` (custom directory), and `$env:DOTRACK_FORCE = '1'` (force overwrite of the same version).
 
 ## Method 2: Install as a `.NET` Global Tool
 

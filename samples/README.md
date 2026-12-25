@@ -11,7 +11,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Option 1: Restore Directly from NuGet.org (Once `Dotrack.Sdk` Is Published)
 
-Once `Dotrack.Sdk` (currently defaulting to `0.0.3` in `samples/MinimalPlugin/MinimalPlugin.csproj`) is available on NuGet.org, open or build the sample solution directly:
+Once `Dotrack.Sdk` (currently defaulting to `0.0.4` in `samples/MinimalPlugin/MinimalPlugin.csproj`) is available on NuGet.org, open or build the sample solution directly:
 
 ```bash
 dotnet build samples/Dotrack.Samples.sln -c Release

@@ -9,7 +9,7 @@
     $env:DOTRACK_WITH = '<plugin-id>'; irm https://raw.githubusercontent.com/leoninew/dotrack/develop/scripts/install.ps1 | iex
 
 .EXAMPLE
-    .\scripts\install.ps1 -Version 0.0.3 -With <plugin-id>
+    .\scripts\install.ps1 -Version 0.0.4 -With <plugin-id>
 #>
 [CmdletBinding()]
 param(

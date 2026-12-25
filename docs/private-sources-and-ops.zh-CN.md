@@ -186,4 +186,4 @@ dotrack --no-plugin doctor --skip-network
 
 ## 7. 白标自定义宿主嵌入
 
-外部团队可直接引用 `Dotrack.Core` 与 `Dotrack.Plugins`（`0.0.3` / `HostApiVersion 0.2`），通过 `DotrackHostBuilder` 自定义应用名、命令名、环境变量前缀（如 `AcmeCli` / `acme` / `ACME_`），按需注入 `UseStandardInput` / `UseStandardStreams` / `UseSecretStore` 等扩展点，复用全套配置、源管理、插件运行时、`doctor` 与 Shell 补全。参见可运行示例 [samples/WhiteLabelHost](../samples/WhiteLabelHost/README.zh-CN.md)。
+外部团队可直接引用 `Dotrack.Core` 与 `Dotrack.Plugins`（`0.0.4` / `HostApiVersion 0.2`），通过 `DotrackHostBuilder` 自定义应用名、命令名、环境变量前缀（如 `AcmeCli` / `acme` / `ACME_`），按需注入 `UseStandardInput` / `UseStandardStreams` / `UseSecretStore` 等扩展点，复用全套配置、源管理、插件运行时、`doctor` 与 Shell 补全。参见可运行示例 [samples/WhiteLabelHost](../samples/WhiteLabelHost/README.zh-CN.md)。

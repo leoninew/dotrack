@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'SemVer package version to build and verify (e.g. 0.0.2)'
+        description: 'SemVer package version to build and verify (e.g. 0.0.4)'
         required: true
         type: string
       publish_nuget:

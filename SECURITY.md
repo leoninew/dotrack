@@ -8,8 +8,8 @@ Security fixes are provided for the latest minor/patch release on the `develop` 
 
 | Version | Supported |
 | --- | --- |
-| `0.0.3` (latest) | Yes |
-| `< 0.0.3` | No |
+| `0.0.4` (latest) | Yes |
+| `< 0.0.4` | No |
 
 ## Reporting a Vulnerability
 

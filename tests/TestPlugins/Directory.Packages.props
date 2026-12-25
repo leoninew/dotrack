@@ -2,7 +2,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <DotrackSdkPackageVersion Condition="'$(DotrackSdkPackageVersion)' == ''">0.0.3</DotrackSdkPackageVersion>
+    <DotrackSdkPackageVersion Condition="'$(DotrackSdkPackageVersion)' == ''">0.0.4</DotrackSdkPackageVersion>
   </PropertyGroup>
 
   <ItemGroup>

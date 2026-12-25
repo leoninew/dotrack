@@ -11,7 +11,7 @@
 
 ## 构建方式一：从 NuGet.org 直接还原（`Dotrack.Sdk` 发布后）
 
-`Dotrack.Sdk`（当前 `samples/MinimalPlugin/MinimalPlugin.csproj` 默认为 `0.0.3`）在 NuGet.org 可用后，可直接打开或在命令行构建整个示例解决方案：
+`Dotrack.Sdk`（当前 `samples/MinimalPlugin/MinimalPlugin.csproj` 默认为 `0.0.4`）在 NuGet.org 可用后，可直接打开或在命令行构建整个示例解决方案：
 
 ```bash
 dotnet build samples/Dotrack.Samples.sln -c Release

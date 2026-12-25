@@ -12,14 +12,14 @@
 dotrack plugin init Acme.EchoPlugin \
   --dir ./Acme.EchoPlugin \
   --command echo-msg \
-  --sdk-version 0.0.3
+  --sdk-version 0.0.4
 ```
 
 常用选项：
 
 - `--dir` / `--output-dir <dir>`：目标生成目录（默认 `./<name>`，避免与全局 `--output text|json` 冲突）
 - `--command <name>`：顶层命令名（不得使用宿主保留名 `version`/`config`/`source`/`plugin`/`doctor`/`completion`/`__complete`/`help`）
-- `--sdk-version <version>`：`Dotrack.Sdk` NuGet 包版本（默认跟随当前 Dotrack 宿主版本 `0.0.3`，对应 `HostApiVersion 0.2`）
+- `--sdk-version <version>`：`Dotrack.Sdk` NuGet 包版本（默认跟随当前 Dotrack 宿主版本 `0.0.4`，对应 `HostApiVersion 0.2`）
 - `--force`：允许覆盖目标目录已有文件
 
 生成的 `.csproj` 只需引用 `Dotrack.Sdk`（自动传递 `Dotrack.Abstractions` 并激活 MSBuild 打包与静态扫描）：
@@ -38,7 +38,7 @@ dotrack plugin init Acme.EchoPlugin \
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Dotrack.Sdk" Version="0.0.3" />
+    <PackageReference Include="Dotrack.Sdk" Version="0.0.4" />
   </ItemGroup>
 
   <ItemGroup>
@@ -274,6 +274,6 @@ dotnet pack ./Acme.EchoPlugin/Acme.EchoPlugin.csproj -c Release -o ./artifacts
 ## 7. 双目标发布与版本兼容建议
 
 - 推荐在 `.csproj` 中保持 `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`，确保 `.NET 8` 与 `.NET 10` 宿主均能命中原生目标；
-- 当前 Dotrack `0.0.3` 对应 `HostApiVersion 0.2`（`0.x` 孵化阶段按 `Major.Minor` 严格匹配，请使用 `Dotrack.Sdk 0.0.3` 构建插件）；
+- 当前 Dotrack `0.0.4` 对应 `HostApiVersion 0.2`（`0.x` 孵化阶段按 `Major.Minor` 严格匹配，请使用 `Dotrack.Sdk 0.0.4` 构建插件）；
 - 仅面向 `net8.0` 的插件也可在 `net10.0` 宿主上自动回退运行；仅面向 `net10.0` 的插件在 `net8.0` 宿主安装或加载时会被明确拦截并提示需 `.NET 10` 运行时；
 - 参考完整最小示例：[samples/MinimalPlugin](../samples/MinimalPlugin/README.zh-CN.md)。

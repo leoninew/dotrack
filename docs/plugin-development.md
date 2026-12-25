@@ -12,14 +12,14 @@ Use `dotrack plugin init` to generate a dual-target (`net8.0;net10.0`) plugin pr
 dotrack plugin init Acme.EchoPlugin \
   --dir ./Acme.EchoPlugin \
   --command echo-msg \
-  --sdk-version 0.0.3
+  --sdk-version 0.0.4
 ```
 
 Common options:
 
 - `--dir` / `--output-dir <dir>`: Target directory (defaults to `./<name>` to avoid conflicting with the global `--output text|json` option)
 - `--command <name>`: Top-level command name (cannot use reserved host commands: `version`, `config`, `source`, `plugin`, `doctor`, `completion`, `__complete`, `help`)
-- `--sdk-version <version>`: `Dotrack.Sdk` NuGet package version (defaults to the current Dotrack host version `0.0.3`, corresponding to `HostApiVersion 0.2`)
+- `--sdk-version <version>`: `Dotrack.Sdk` NuGet package version (defaults to the current Dotrack host version `0.0.4`, corresponding to `HostApiVersion 0.2`)
 - `--force`: Overwrite existing files in the target directory
 
 The generated `.csproj` only needs to reference `Dotrack.Sdk` (which transitively supplies `Dotrack.Abstractions` and activates MSBuild packaging and static scanning):
@@ -38,7 +38,7 @@ The generated `.csproj` only needs to reference `Dotrack.Sdk` (which transitivel
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Dotrack.Sdk" Version="0.0.3" />
+    <PackageReference Include="Dotrack.Sdk" Version="0.0.4" />
   </ItemGroup>
 
   <ItemGroup>
@@ -274,6 +274,6 @@ Static scan error reference:
 ## 7. Dual-Target Publishing & Version Compatibility
 
 - Keep `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>` in `.csproj` so both `.NET 8` and `.NET 10` hosts hit native targets.
-- Current Dotrack `0.0.3` corresponds to `HostApiVersion 0.2` (during `0.x` incubation, compatibility requires an exact `Major.Minor` match—build plugins with `Dotrack.Sdk 0.0.3`).
+- Current Dotrack `0.0.4` corresponds to `HostApiVersion 0.2` (during `0.x` incubation, compatibility requires an exact `Major.Minor` match—build plugins with `Dotrack.Sdk 0.0.4`).
 - `net8.0`-only plugins automatically fall back and run on `net10.0` hosts; `net10.0`-only plugins are explicitly blocked on `net8.0` hosts with a message indicating `.NET 10` is required.
 - See the complete working minimal example: [samples/MinimalPlugin](../samples/MinimalPlugin/README.md).

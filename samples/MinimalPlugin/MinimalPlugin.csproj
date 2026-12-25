@@ -8,7 +8,7 @@
     <Version>1.0.0</Version>
     <Description>Minimal dual-target Dotrack plugin sample demonstrating DI, configuration, strong-typed arguments, text/json output, and Dotrack.Sdk packaging.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <DotrackSdkVersion Condition="'$(DotrackSdkVersion)' == ''">0.0.3</DotrackSdkVersion>
+    <DotrackSdkVersion Condition="'$(DotrackSdkVersion)' == ''">0.0.4</DotrackSdkVersion>
   </PropertyGroup>
 
   <!-- In external repositories, consume Dotrack.Sdk directly from NuGet.org or your private feed. -->
